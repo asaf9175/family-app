@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Family App</title>
+  <meta name="theme-color" content="#2f6f62">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" type="image/png" href="icons/icon-192.png">
+  <link rel="apple-touch-icon" href="icons/icon-192.png">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <main id="app">
+
+    <!-- Shown while Firebase checks whether someone is already signed in -->
+    <section id="screen-loading" class="screen center">
+      <div class="spinner" aria-hidden="true"></div>
+      <p class="muted">טוען…</p>
+    </section>
+
+    <!-- Sign-in screen -->
+    <section id="screen-login" class="screen center" hidden>
+      <img src="icons/icon-192.png" class="logo" alt="">
+      <h1>Family App</h1>
+      <p class="muted">אירועים, משימות ורשימות של המשפחה, במקום אחד</p>
+      <button id="btn-login" class="btn primary" type="button">
+        <span class="g-mark" aria-hidden="true">G</span>
+        התחברות עם Google
+      </button>
+      <p id="login-error" class="error" hidden></p>
+      <a href="privacy.html" class="small-link">מדיניות פרטיות</a>
+    </section>
+
+    <!-- Signed in, but the account is not one of the family accounts -->
+    <section id="screen-denied" class="screen center" hidden>
+      <h1>אין גישה</h1>
+      <p>החשבון <strong id="denied-email"></strong> לא מורשה להשתמש באפליקציה.</p>
+      <p class="muted">האפליקציה פתוחה רק לבני המשפחה.</p>
+      <button id="btn-denied-logout" class="btn" type="button">התחברות עם חשבון אחר</button>
+    </section>
+
+    <!-- Home screen -->
+    <section id="screen-home" class="screen" hidden>
+      <header class="topbar">
+        <img id="user-photo" class="avatar" alt="" referrerpolicy="no-referrer" hidden>
+        <span id="user-name" class="topbar-name"></span>
+        <button id="btn-logout" class="btn link" type="button">התנתקות</button>
+      </header>
+
+      <div class="card">
+        <h2>שלום, <span id="hello-name"></span> 👋</h2>
+        <p>ההתחברות עובדת. בשלבים הבאים יופיעו כאן האירועים, המשימות והרשימות.</p>
+      </div>
+
+      <div id="install-card" class="card" hidden>
+        <h2>התקנה במסך הבית</h2>
+        <p>אפשר להוסיף את האפליקציה למסך הבית של הטלפון, ולפתוח אותה כמו כל אפליקציה אחרת.</p>
+        <button id="btn-install" class="btn primary" type="button">הוספה למסך הבית</button>
+      </div>
+
+      <p id="home-warning" class="warning" hidden></p>
+
+      <footer class="footer">
+        <a href="privacy.html" class="small-link">מדיניות פרטיות</a>
+      </footer>
+    </section>
+
+  </main>
+  <script type="module" src="app.js"></script>
+</body>
+</html>

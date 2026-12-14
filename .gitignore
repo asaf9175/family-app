@@ -1,0 +1,5 @@
+# Local and secret files: never upload
+.env
+*.local
+client_secret*.json
+.claude/settings.local.json
