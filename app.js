@@ -21,6 +21,10 @@ import { firebaseConfig } from "./firebase-config.js";
 import { setAccount, forgetToken } from "./google-api.js";
 import { openEventForm, firstName } from "./event-form.js";
 
+// Shown at the bottom of the screens, so it's easy to see whether the phone has the newest version.
+const APP_VERSION = "4";
+for (const el of document.querySelectorAll(".app-version")) el.textContent = "גרסה " + APP_VERSION;
+
 const app = initializeApp(firebaseConfig);
 const auth = getAuth(app);
 auth.languageCode = "he";
@@ -165,5 +169,14 @@ window.addEventListener("appinstalled", () => {
 });
 
 if ("serviceWorker" in navigator) {
-  navigator.serviceWorker.register("sw.js").catch(() => {});
+  // When a new version of the app takes over, reload once so the screen shows it right away.
+  const hadController = !!navigator.serviceWorker.controller;
+  let reloaded = false;
+  navigator.serviceWorker.addEventListener("controllerchange", () => {
+    if (hadController && !reloaded) {
+      reloaded = true;
+      location.reload();
+    }
+  });
+  navigator.serviceWorker.register("sw.js", { updateViaCache: "none" }).catch(() => {});
 }

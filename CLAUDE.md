@@ -32,6 +32,11 @@ A family organizer for two users (the user and his wife): events, tasks, birthda
    - Explicit qualifiers override the default: בבוקר, בצהריים, אחר הצהריים / אחה"צ, בערב, בלילה.
 4. **Lists (instead of Google Keep).** The Keep API is not available for personal Gmail accounts, so lists live inside the app (Firestore), shared by both users. They support check off and delete. Voice commands, for example: "צור רשימה חדשה בשם קניות לסופר", "תוסיף ברוקולי לקניות".
 
+## Releasing a new version
+- Bump `APP_VERSION` in `app.js` (the screens show "גרסה N") and `CACHE` in `sw.js` on every release.
+- GitHub Pages sends `Cache-Control: max-age=600`, so the service worker fetches with `cache: "no-cache"`, and the app reloads once when a new service worker takes control.
+- When the user reports that "nothing changed", first ask which version number the screen shows.
+
 ## Build stages
 1. Setup: GitHub repo, Firebase project (Auth with Google + Firestore), enable the Calendar and Tasks APIs, OAuth consent screen with test users.
 2. App skeleton: Google sign-in, Hebrew RTL layout, installable PWA.
