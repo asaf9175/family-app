@@ -52,8 +52,7 @@ export function openEventForm(context) {
   for (const id of ["ev-for-spouse", "ev-for-both"]) $(id).disabled = !spouse;
   $("ev-no-spouse").hidden = !!spouse;
   $("ev-for-me").checked = true;
-
-  $("ev-title").focus();
+  window.scrollTo(0, 0);
 }
 
 function updateAllDay() {
