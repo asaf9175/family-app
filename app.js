@@ -20,9 +20,10 @@ import {
 import { firebaseConfig } from "./firebase-config.js";
 import { setAccount, forgetToken } from "./google-api.js";
 import { openEventForm, firstName } from "./event-form.js";
+import { openVoice } from "./voice-screen.js";
 
 // Shown at the bottom of the screens, so it's easy to see whether the phone has the newest version.
-const APP_VERSION = "4";
+const APP_VERSION = "5";
 for (const el of document.querySelectorAll(".app-version")) el.textContent = "גרסה " + APP_VERSION;
 
 const app = initializeApp(firebaseConfig);
@@ -31,7 +32,7 @@ auth.languageCode = "he";
 const db = getFirestore(app);
 
 const $ = (id) => document.getElementById(id);
-const screens = ["screen-loading", "screen-login", "screen-denied", "screen-home", "screen-event"];
+const screens = ["screen-loading", "screen-login", "screen-denied", "screen-home", "screen-voice", "screen-event"];
 
 function show(screenId) {
   for (const id of screens) $(id).hidden = id !== screenId;
@@ -136,18 +137,41 @@ async function loadSpouse() {
   $("spouse-hint").hidden = !!spouse;
 }
 
-// ---------- New event ----------
+// ---------- Add by voice / by form ----------
+
+const goHome = () => show("screen-home");
+const formContext = () => ({ me, spouse, onClose: goHome, onAnother: startVoice });
+
+function startVoice() {
+  show("screen-voice");
+  openVoice({
+    spouseNames: spouse ? [firstName(spouse)] : [],
+    onResult: (parsed) => {
+      openEventForm(formContext(), parsed);
+      show("screen-event");
+    },
+    onCancel: goHome
+  });
+  refreshSpouseIfMissing();
+}
+
+$("btn-voice").addEventListener("click", startVoice);
 
 $("btn-new-event").addEventListener("click", () => {
-  openEventForm({ me, spouse, onClose: () => show("screen-home") });
+  openEventForm(formContext());
   show("screen-event");
-  // If the spouse signed in for the first time a moment ago, pick that up.
-  if (!spouse) {
-    loadSpouse()
-      .then(() => { if (spouse) openEventForm({ me, spouse, onClose: () => show("screen-home") }); })
-      .catch(() => {});
+  if (refreshSpouseIfMissing()) {
+    // If the spouse just signed in for the first time, update the "for whom" buttons.
+    refreshSpouseIfMissing.pending.then(() => { if (spouse) openEventForm(formContext()); });
   }
 });
+
+/** If the spouse hasn't been seen yet, check again (they may have just signed in). */
+function refreshSpouseIfMissing() {
+  if (spouse) return false;
+  refreshSpouseIfMissing.pending = loadSpouse().catch(() => {});
+  return true;
+}
 
 // ---------- "Add to home screen" ----------
 

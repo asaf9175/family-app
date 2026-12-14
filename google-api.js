@@ -50,6 +50,7 @@ function getClient() {
           sessionStorage.setItem(STORE_KEY, JSON.stringify({
             token: resp.access_token,
             account: accountEmail,
+            scope: resp.scope || "",
             expiresAt: Date.now() + Number(resp.expires_in || 3600) * 1000
           }));
           p.resolve(resp.access_token);
@@ -86,20 +87,13 @@ export function getAccessToken() {
   });
 }
 
-/**
- * Create an event in the signed-in user's own (primary) calendar.
- * sendUpdates=all makes Google Calendar itself email the invitation to any attendees.
- */
-export async function createCalendarEvent(tokenPromise, event) {
+async function postJson(tokenPromise, url, body, errorPrefix) {
   const token = await tokenPromise;
-  const res = await fetch(
-    "https://www.googleapis.com/calendar/v3/calendars/primary/events?sendUpdates=all",
-    {
-      method: "POST",
-      headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
-      body: JSON.stringify(event)
-    }
-  );
+  const res = await fetch(url, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+    body: JSON.stringify(body)
+  });
   if (res.status === 401) {
     forgetToken();
     throw new Error("token-expired");
@@ -107,9 +101,36 @@ export async function createCalendarEvent(tokenPromise, event) {
   if (!res.ok) {
     const data = await res.json().catch(() => ({}));
     const reason = data?.error?.errors?.[0]?.reason || data?.error?.status || String(res.status);
-    throw new Error("calendar-" + reason);
+    throw new Error(errorPrefix + reason);
   }
   return res.json();
+}
+
+/**
+ * Create an event in the signed-in user's own (primary) calendar.
+ * sendUpdates=all makes Google Calendar itself email the invitation to any attendees.
+ */
+export function createCalendarEvent(tokenPromise, event) {
+  return postJson(
+    tokenPromise,
+    "https://www.googleapis.com/calendar/v3/calendars/primary/events?sendUpdates=all",
+    event,
+    "calendar-"
+  );
+}
+
+/** Create a task in the signed-in user's default Google Tasks list. due = "YYYY-MM-DD" or empty. */
+export async function createTask(tokenPromise, { title, notes, due }) {
+  await tokenPromise;
+  const saved = JSON.parse(sessionStorage.getItem(STORE_KEY) || "{}");
+  if (saved.scope && !saved.scope.includes("auth/tasks")) {
+    forgetToken();
+    throw new Error("tasks-not-granted");
+  }
+  const body = { title };
+  if (notes) body.notes = notes;
+  if (due) body.due = `${due}T00:00:00.000Z`;   // Google Tasks keeps only the date
+  return postJson(tokenPromise, "https://tasks.googleapis.com/tasks/v1/lists/@default/tasks", body, "tasks-");
 }
 
 /** Turn an error from this module into a short Hebrew message. */
@@ -121,5 +142,7 @@ export function explainGoogleError(err) {
   if (code === "token-expired") return "פג תוקף החיבור ליומן. לחצו שוב על שמירה.";
   if (code === "gis-not-loaded") return "רכיב ההתחברות של Google עוד לא נטען. בדקו את החיבור לאינטרנט ונסו שוב.";
   if (code === "calendar-accessNotConfigured") return "ממשק Google Calendar לא מופעל בפרויקט ב-Google Cloud.";
-  return "השמירה ביומן נכשלה (" + code + "). נסו שוב.";
+  if (code === "tasks-not-granted") return "לא סומנה הרשאה ל-Google Tasks. נסו לשמור שוב, וסמנו את האפשרות של המשימות בחלון ההרשאה.";
+  if (code === "tasks-accessNotConfigured") return "ממשק Google Tasks לא מופעל בפרויקט ב-Google Cloud.";
+  return "השמירה נכשלה (" + code + "). נסו שוב.";
 }

@@ -1,6 +1,6 @@
 // Service worker: lets the app open fast and be installed on the home screen.
 // "Network first": always try to load the newest version, and use the saved copy only when offline.
-const CACHE = "family-app-v4";
+const CACHE = "family-app-v5";
 const APP_FILES = [
   "./",
   "index.html",
@@ -8,6 +8,9 @@ const APP_FILES = [
   "app.js",
   "event-form.js",
   "google-api.js",
+  "hebrew-parser.js",
+  "voice.js",
+  "voice-screen.js",
   "firebase-config.js",
   "manifest.webmanifest",
   "privacy.html",

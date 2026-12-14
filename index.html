@@ -53,7 +53,15 @@
         <p class="muted">מה נוסיף ללו"ז היום?</p>
       </div>
 
-      <button id="btn-new-event" class="btn primary big" type="button">＋ אירוע חדש</button>
+      <button id="btn-voice" class="mic-cta" type="button">
+        <span class="mic-icon" aria-hidden="true">🎤</span>
+        <span>
+          <strong>הוספה בקול</strong>
+          <small>למשל: "רופא שיניים לנועה מחר בארבע"</small>
+        </span>
+      </button>
+
+      <button id="btn-new-event" class="btn big" type="button">＋ הוספה בטופס</button>
 
       <p id="spouse-hint" class="muted small" hidden>
         כדי לשלוח הזמנות לבן/בת הזוג, הם צריכים להתחבר לאפליקציה פעם אחת מהטלפון שלהם.
@@ -73,19 +81,76 @@
       </footer>
     </section>
 
-    <!-- New event -->
-    <section id="screen-event" class="screen" hidden>
+    <!-- Voice: say what to add -->
+    <section id="screen-voice" class="screen" hidden>
       <header class="topbar">
-        <h1 class="page-title">אירוע חדש</h1>
+        <h1 class="page-title">הוספה בקול</h1>
       </header>
 
-      <form id="event-form" class="card form" novalidate>
+      <div id="voice-main" class="card voice-card">
+        <p id="voice-status" class="voice-status">לחצו על המיקרופון ודברו</p>
+        <button id="voice-mic" class="mic-big" type="button" aria-label="התחלת הקלטה">🎤</button>
+        <p id="voice-text" class="voice-text" aria-live="polite"></p>
+        <p id="voice-error" class="error" hidden></p>
+        <details class="voice-examples">
+          <summary>דוגמאות למשפטים</summary>
+          <ul>
+            <li>רופא שיניים לנועה מחר בשעה ארבע</li>
+            <li>ארוחת ערב לשנינו ביום שישי בשבע וחצי בערב</li>
+            <li>חוג כדורגל ביום רביעי מ-4 עד 6</li>
+            <li>יום הולדת לסבתא ב-15 בינואר</li>
+            <li>משימה לשלם חשבון חשמל עד יום חמישי</li>
+          </ul>
+        </details>
+      </div>
+
+      <form id="voice-type-form" class="card form" hidden>
+        <p class="voice-status">מה סוג הפריט?</p>
+        <p id="voice-heard" class="voice-text"></p>
+        <div class="type-buttons">
+          <button type="button" class="btn big" data-type="event">📅 אירוע</button>
+          <button type="button" class="btn big" data-type="task">✔️ משימה</button>
+          <button type="button" class="btn big" data-type="birthday">🎂 יום הולדת</button>
+        </div>
+        <button id="voice-type-mic" class="btn" type="button">🎤 לענות בקול</button>
+        <p id="voice-type-status" class="muted small"></p>
+      </form>
+
+      <form id="voice-typed" class="card form">
         <label class="field">
-          <span>מה האירוע?</span>
+          <span>או כתבו כאן (אפשר גם בהכתבה מהמקלדת)</span>
+          <input id="voice-input" type="text" maxlength="300" autocomplete="off" placeholder="למשל: פגישה עם דני ביום שלישי ב-10">
+        </label>
+        <button class="btn primary" type="submit">המשך</button>
+      </form>
+
+      <button id="voice-cancel" class="btn" type="button">ביטול</button>
+    </section>
+
+    <!-- New event / confirmation -->
+    <section id="screen-event" class="screen" hidden>
+      <header class="topbar">
+        <h1 id="event-heading" class="page-title">הוספה חדשה</h1>
+      </header>
+
+      <p id="ev-heard" class="heard" hidden></p>
+
+      <form id="event-form" class="card form" novalidate>
+        <fieldset class="field">
+          <legend>סוג</legend>
+          <div class="segmented">
+            <label><input type="radio" name="ev-type" id="ev-type-event" value="event" checked><span>📅 אירוע</span></label>
+            <label><input type="radio" name="ev-type" id="ev-type-task" value="task"><span>✔️ משימה</span></label>
+            <label><input type="radio" name="ev-type" id="ev-type-birthday" value="birthday"><span>🎂 יום הולדת</span></label>
+          </div>
+        </fieldset>
+
+        <label class="field">
+          <span id="ev-title-label">מה האירוע?</span>
           <input id="ev-title" type="text" maxlength="200" placeholder="למשל: רופא שיניים לנועה" autocomplete="off">
         </label>
 
-        <fieldset class="field">
+        <fieldset id="ev-for-box" class="field">
           <legend>למי?</legend>
           <div class="segmented">
             <label><input type="radio" name="ev-for" id="ev-for-me" value="me" checked><span>לי</span></label>
@@ -94,13 +159,14 @@
           </div>
           <p id="ev-no-spouse" class="muted small" hidden>בן/בת הזוג עוד לא התחברו לאפליקציה, לכן אפשר כרגע ליצור אירועים רק לעצמך.</p>
         </fieldset>
+        <p id="ev-task-note" class="muted small" hidden>המשימה תישמר ב-Google Tasks שלך, ותופיע גם ביומן שלך.</p>
 
         <label class="field">
-          <span>תאריך</span>
+          <span id="ev-date-label">תאריך</span>
           <input id="ev-date" type="date">
         </label>
 
-        <label class="check">
+        <label id="ev-allday-box" class="check">
           <input id="ev-allday" type="checkbox">
           <span>יום שלם</span>
         </label>
@@ -116,7 +182,7 @@
           </label>
         </div>
 
-        <label class="field">
+        <label id="ev-location-box" class="field">
           <span>מיקום <span class="muted">(לא חובה)</span></span>
           <input id="ev-location" type="text" maxlength="200" autocomplete="off">
         </label>
@@ -129,18 +195,18 @@
         <p id="event-error" class="error" hidden></p>
 
         <div class="actions">
-          <button id="ev-save" class="btn primary" type="submit">שמירה ביומן</button>
+          <button id="ev-save" class="btn primary" type="submit">אישור ושמירה</button>
           <button id="ev-cancel" class="btn" type="button">ביטול</button>
         </div>
       </form>
 
       <div id="event-success" class="card success" hidden>
         <div class="success-mark" aria-hidden="true">✓</div>
-        <h2>האירוע נשמר ביומן שלך</h2>
+        <h2 id="ev-success-title">האירוע נשמר ביומן שלך</h2>
         <p id="ev-success-invite"></p>
         <a id="ev-open-link" class="small-link" href="#" target="_blank" rel="noopener">פתיחה ב-Google Calendar</a>
         <div class="actions">
-          <button id="ev-another" class="btn primary" type="button">אירוע נוסף</button>
+          <button id="ev-another" class="btn primary" type="button">🎤 הוספה נוספת</button>
           <button id="ev-done" class="btn" type="button">חזרה לדף הבית</button>
         </div>
       </div>
