@@ -8,8 +8,18 @@ import {
   signInWithRedirect,
   signOut
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
-import { getFirestore, doc, getDoc } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+import {
+  getFirestore,
+  doc,
+  getDoc,
+  setDoc,
+  getDocs,
+  collection,
+  serverTimestamp
+} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { firebaseConfig } from "./firebase-config.js";
+import { setAccount, forgetToken } from "./google-api.js";
+import { openEventForm, firstName } from "./event-form.js";
 
 const app = initializeApp(firebaseConfig);
 const auth = getAuth(app);
@@ -17,7 +27,7 @@ auth.languageCode = "he";
 const db = getFirestore(app);
 
 const $ = (id) => document.getElementById(id);
-const screens = ["screen-loading", "screen-login", "screen-denied", "screen-home"];
+const screens = ["screen-loading", "screen-login", "screen-denied", "screen-home", "screen-event"];
 
 function show(screenId) {
   for (const id of screens) $(id).hidden = id !== screenId;
@@ -51,7 +61,10 @@ function showLoginError(text) {
   $("login-error").hidden = false;
 }
 
-const doSignOut = () => signOut(auth);
+const doSignOut = () => {
+  forgetToken();
+  return signOut(auth);
+};
 $("btn-logout").addEventListener("click", doSignOut);
 $("btn-denied-logout").addEventListener("click", doSignOut);
 
@@ -79,14 +92,57 @@ onAuthStateChanged(auth, async (user) => {
     $("home-warning").hidden = false;
   }
 
-  const firstName = (user.displayName || "").split(" ")[0] || user.email;
+  me = { uid: user.uid, name: user.displayName || "", email: (user.email || "").toLowerCase() };
+  setAccount(me.email);
+  await saveMeAndLoadSpouse(user);
+
   $("user-name").textContent = user.displayName || user.email;
-  $("hello-name").textContent = firstName;
+  $("hello-name").textContent = firstName(me);
   if (user.photoURL) {
     $("user-photo").src = user.photoURL;
     $("user-photo").hidden = false;
   }
   show("screen-home");
+});
+
+// ---------- Family members ----------
+// Each member's name and email are saved in the protected database when they sign in.
+// That way the app knows whom to invite, without email addresses in this public code.
+
+let me = null;
+let spouse = null;
+
+async function saveMeAndLoadSpouse(user) {
+  try {
+    await setDoc(doc(db, "members", user.uid), {
+      name: user.displayName || "",
+      email: (user.email || "").toLowerCase(),
+      lastSeen: serverTimestamp()
+    }, { merge: true });
+    await loadSpouse();
+  } catch (err) {
+    console.warn("members", err);
+  }
+}
+
+async function loadSpouse() {
+  const snap = await getDocs(collection(db, "members"));
+  const other = snap.docs.find((d) => d.id !== me.uid);
+  spouse = other ? { name: other.data().name, email: other.data().email } : null;
+  $("spouse-hint").hidden = !!spouse;
+}
+
+// ---------- New event ----------
+
+$("btn-new-event").addEventListener("click", () => {
+  openEventForm({ me, spouse, onClose: () => show("screen-home") });
+  show("screen-event");
+  // If the spouse signed in for the first time a moment ago, pick that up.
+  if (!spouse) {
+    loadSpouse()
+      .then(() => { if (spouse) openEventForm({ me, spouse, onClose: () => show("screen-home") }); })
+      .catch(() => {});
+  }
 });
 
 // ---------- "Add to home screen" ----------

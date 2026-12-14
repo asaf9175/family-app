@@ -50,8 +50,14 @@
 
       <div class="card">
         <h2>שלום, <span id="hello-name"></span> 👋</h2>
-        <p>ההתחברות עובדת. בשלבים הבאים יופיעו כאן האירועים, המשימות והרשימות.</p>
+        <p class="muted">מה נוסיף ללו"ז היום?</p>
       </div>
+
+      <button id="btn-new-event" class="btn primary big" type="button">＋ אירוע חדש</button>
+
+      <p id="spouse-hint" class="muted small" hidden>
+        כדי לשלוח הזמנות לבן/בת הזוג, הם צריכים להתחבר לאפליקציה פעם אחת מהטלפון שלהם.
+      </p>
 
       <div id="install-card" class="card" hidden>
         <h2>התקנה במסך הבית</h2>
@@ -66,7 +72,81 @@
       </footer>
     </section>
 
+    <!-- New event -->
+    <section id="screen-event" class="screen" hidden>
+      <header class="topbar">
+        <h1 class="page-title">אירוע חדש</h1>
+      </header>
+
+      <form id="event-form" class="card form" novalidate>
+        <label class="field">
+          <span>מה האירוע?</span>
+          <input id="ev-title" type="text" maxlength="200" placeholder="למשל: רופא שיניים לנועה" autocomplete="off">
+        </label>
+
+        <fieldset class="field">
+          <legend>למי?</legend>
+          <div class="segmented">
+            <label><input type="radio" name="ev-for" id="ev-for-me" value="me" checked><span>לי</span></label>
+            <label><input type="radio" name="ev-for" id="ev-for-spouse" value="spouse"><span id="ev-for-spouse-label">לבן/בת הזוג</span></label>
+            <label><input type="radio" name="ev-for" id="ev-for-both" value="both"><span>לשנינו</span></label>
+          </div>
+          <p id="ev-no-spouse" class="muted small" hidden>בן/בת הזוג עוד לא התחברו לאפליקציה, לכן אפשר כרגע ליצור אירועים רק לעצמך.</p>
+        </fieldset>
+
+        <label class="field">
+          <span>תאריך</span>
+          <input id="ev-date" type="date">
+        </label>
+
+        <label class="check">
+          <input id="ev-allday" type="checkbox">
+          <span>יום שלם</span>
+        </label>
+
+        <div id="ev-times" class="row">
+          <label class="field">
+            <span>משעה</span>
+            <input id="ev-start" type="time" step="300">
+          </label>
+          <label class="field">
+            <span>עד שעה</span>
+            <input id="ev-end" type="time" step="300">
+          </label>
+        </div>
+
+        <label class="field">
+          <span>מיקום <span class="muted">(לא חובה)</span></span>
+          <input id="ev-location" type="text" maxlength="200" autocomplete="off">
+        </label>
+
+        <label class="field">
+          <span>הערות <span class="muted">(לא חובה)</span></span>
+          <textarea id="ev-notes" rows="2" maxlength="1000"></textarea>
+        </label>
+
+        <p id="event-error" class="error" hidden></p>
+
+        <div class="actions">
+          <button id="ev-save" class="btn primary" type="submit">שמירה ביומן</button>
+          <button id="ev-cancel" class="btn" type="button">ביטול</button>
+        </div>
+      </form>
+
+      <div id="event-success" class="card success" hidden>
+        <div class="success-mark" aria-hidden="true">✓</div>
+        <h2>האירוע נשמר ביומן שלך</h2>
+        <p id="ev-success-invite"></p>
+        <a id="ev-open-link" class="small-link" href="#" target="_blank" rel="noopener">פתיחה ב-Google Calendar</a>
+        <div class="actions">
+          <button id="ev-another" class="btn primary" type="button">אירוע נוסף</button>
+          <button id="ev-done" class="btn" type="button">חזרה לדף הבית</button>
+        </div>
+      </div>
+    </section>
+
   </main>
+  <script src="https://accounts.google.com/gsi/client" async defer></script>
   <script type="module" src="app.js"></script>
 </body>
 </html>
