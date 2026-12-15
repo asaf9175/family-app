@@ -82,7 +82,7 @@ export function speak(text) {
       const finish = () => { if (!finished) { finished = true; resolve(); } };
       u.onend = finish;
       u.onerror = finish;
-      setTimeout(finish, 4000);   // never wait forever
+      setTimeout(finish, Math.max(4000, text.length * 110));   // never wait forever
       window.speechSynthesis.speak(u);
     } catch {
       resolve();

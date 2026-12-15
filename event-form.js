@@ -1,6 +1,8 @@
 // The add / confirm form: event, task or birthday.
 // Filled in by hand, or pre-filled from a voice command. The user checks it and taps "אישור ושמירה".
-import { getAccessToken, createCalendarEvent, createTask, explainGoogleError } from "./google-api.js";
+import { getAccessToken, hasSavedToken, createCalendarEvent, createTask, explainGoogleError } from "./google-api.js";
+import { listen, cancelListening, speak, voiceSupported } from "./voice.js";
+import { parseYesNo } from "./hebrew-parser.js";
 
 const TIME_ZONE = "Asia/Jerusalem";
 const $ = (id) => document.getElementById(id);
@@ -35,9 +37,11 @@ let lastStart = "";
  * Open the form.
  * context: { me, spouse (or null), onClose, onAnother }
  * prefill (optional, from the voice parser): { type, forWhom, title, date, start, end, allDay, heard }
+ * options.voiceConfirm: read a summary aloud and ask "לשמור?" (answer by voice).
  */
-export function openEventForm(context, prefill = null) {
+export function openEventForm(context, prefill = null, options = {}) {
   ctx = context;
+  stopVoiceConfirm();
   const form = $("event-form");
   form.reset();
   $("event-error").hidden = true;
@@ -78,6 +82,126 @@ export function openEventForm(context, prefill = null) {
   }
   updateForType();
   window.scrollTo(0, 0);
+  if (prefill && options.voiceConfirm && voiceSupported) startVoiceConfirm();
+}
+
+// ---- Step 4: "לשמור?" by voice ----
+
+let confirmId = 0;
+
+function stopVoiceConfirm(message) {
+  confirmId++;
+  cancelListening();
+  if ("speechSynthesis" in window) window.speechSynthesis.cancel();
+  $("ev-voice-mic").classList.remove("listening");
+  if (message) $("ev-voice-status").textContent = message;
+  else $("ev-voice-box").hidden = true;
+}
+
+function voiceStatus(text) {
+  $("ev-voice-box").hidden = false;
+  $("ev-voice-status").textContent = text;
+}
+
+/** What is missing before saving, as a short spoken sentence (or "" if nothing). */
+function missingText() {
+  const type = selectedType();
+  if (!$("ev-title").value.trim()) return type === "task" ? "לא הבנתי מה המשימה." : "לא הבנתי את שם האירוע.";
+  if (type !== "task" && !$("ev-date").value) return "לא הבנתי את התאריך.";
+  if (type === "event" && !$("ev-allday").checked && (!$("ev-start").value || !$("ev-end").value)) return "לא הבנתי את השעה.";
+  return "";
+}
+
+function spokenDate(iso) {
+  const [y, m, d] = iso.split("-").map(Number);
+  const day = new Date(y, m - 1, d);
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  const diff = Math.round((day - today) / 86400000);
+  if (diff === 0) return "היום";
+  if (diff === 1) return "מחר";
+  return day.toLocaleDateString("he-IL", { weekday: "long", day: "numeric", month: "long" });
+}
+
+/** A short summary of the form, to read aloud. */
+export function spokenSummary() {
+  const type = selectedType();
+  const parts = [];
+  const title = $("ev-title").value.trim();
+  const label = type === "task" ? "משימה: " : type === "birthday" ? "יום הולדת: " : "אירוע: ";
+  parts.push(type === "birthday" && title.startsWith("יום הולדת") ? title : label + title);
+  const date = $("ev-date").value;
+  if (date) parts.push((type === "task" ? "עד " : "") + spokenDate(date));
+  if (type === "event") {
+    if ($("ev-allday").checked) parts.push("יום שלם");
+    else if ($("ev-start").value) parts.push(`בשעה ${$("ev-start").value}`);
+  }
+  if (type !== "task") {
+    const who = document.querySelector('input[name="ev-for"]:checked')?.value || "me";
+    parts.push(who === "both" ? "לשנינו" : who === "spouse" ? `ל${firstName(ctx.spouse)}` : "רק לך");
+  }
+  return parts.join(", ");
+}
+
+function startVoiceConfirm() {
+  const id = ++confirmId;
+  const missing = missingText();
+  if (missing) {
+    voiceStatus(`${missing} השלימו בטופס ולחצו "אישור ושמירה".`);
+    $("ev-voice-mic").hidden = true;
+    speak(`${missing} השלימו בטופס.`);
+    return;
+  }
+  $("ev-voice-mic").hidden = false;
+  const text = `${spokenSummary()}. לשמור?`;
+  voiceStatus("🔊 " + text);
+  speak(text).then(() => {
+    if (id === confirmId) listenForConfirm(id, 0);
+  });
+}
+
+function listenForConfirm(id, tries) {
+  voiceStatus("🎤 מקשיב… אמרו \"כן\" כדי לשמור, או \"לא\" כדי לתקן");
+  $("ev-voice-mic").classList.add("listening");
+  const again = () => {
+    if (id !== confirmId) return;
+    if (tries < 1) {
+      voiceStatus("🔊 לא הבנתי. לשמור? כן או לא?");
+      speak("לא הבנתי. לשמור? כן או לא?").then(() => { if (id === confirmId) listenForConfirm(id, tries + 1); });
+    } else {
+      voiceStatus("לא הבנתי. לחצו \"אישור ושמירה\", או \"לענות בקול\" ונסו שוב.");
+    }
+  };
+  listen({
+    onText: (t) => { if (id === confirmId) voiceStatus(`שמעתי: ${t}`); },
+    onDone: (t) => {
+      $("ev-voice-mic").classList.remove("listening");
+      if (id !== confirmId) return;
+      const answer = t ? parseYesNo(t) : null;
+      if (answer === "yes") voiceSave();
+      else if (answer === "no") {
+        stopVoiceConfirm("בסדר. תקנו את מה שצריך בטופס ולחצו \"אישור ושמירה\".");
+        speak("בסדר. תקנו בטופס.");
+      } else again();
+    },
+    onError: (code) => {
+      $("ev-voice-mic").classList.remove("listening");
+      if (id !== confirmId) return;
+      if (code === "no-speech") again();
+      else voiceStatus("לחצו \"אישור ושמירה\" כדי לשמור.");
+    }
+  });
+}
+
+function voiceSave() {
+  // The first time, Google shows a permission window, and the phone opens it only after a tap.
+  if (!hasSavedToken()) {
+    stopVoiceConfirm("👆 לחצו \"אישור ושמירה\". בפעם הראשונה Google מבקש אישור בלחיצה.");
+    speak("לחצו על אישור ושמירה.");
+    return;
+  }
+  stopVoiceConfirm("שומר…");
+  save({ byVoice: true });
 }
 
 /** Show only the fields that make sense for the chosen type. */
@@ -112,22 +236,38 @@ function setup() {
     lastStart = s;
   });
 
-  $("ev-cancel").addEventListener("click", () => ctx?.onClose());
+  // Touching the form means "I'm fixing something": stop the voice question.
+  const form = $("event-form");
+  const userEdits = () => {
+    if (!$("ev-voice-box").hidden && confirmId) stopVoiceConfirm("תקנו את מה שצריך ולחצו \"אישור ושמירה\".");
+  };
+  form.addEventListener("input", userEdits);
+  form.addEventListener("change", userEdits);
+  $("ev-voice-mic").addEventListener("click", () => {
+    const id = ++confirmId;
+    cancelListening();
+    if ("speechSynthesis" in window) window.speechSynthesis.cancel();
+    listenForConfirm(id, 0);
+  });
+
+  $("ev-cancel").addEventListener("click", () => { stopVoiceConfirm(); ctx?.onClose(); });
   $("ev-done").addEventListener("click", () => ctx?.onClose());
   $("ev-another").addEventListener("click", () => (ctx?.onAnother ? ctx.onAnother() : openEventForm(ctx)));
 
   $("event-form").addEventListener("submit", (e) => {
     e.preventDefault();
+    stopVoiceConfirm();
     save();
   });
 }
 
 function showError(text) {
+  $("ev-voice-box").hidden = true;
   $("event-error").textContent = text;
   $("event-error").hidden = false;
 }
 
-function save() {
+function save({ byVoice = false } = {}) {
   $("event-error").hidden = true;
   const type = selectedType();
   const title = $("ev-title").value.trim();
@@ -202,8 +342,13 @@ function save() {
         ? "https://tasks.google.com/"
         : (created.htmlLink || "https://calendar.google.com/");
       $("event-success").hidden = false;
+      $("ev-voice-box").hidden = true;
+      if (byVoice) speak(invited ? `נשמר, והזמנה נשלחה ל${firstName(spouse)}.` : "נשמר.");
     })
-    .catch((err) => showError(explainGoogleError(err)))
+    .catch((err) => {
+      $("ev-voice-box").hidden = true;
+      showError(explainGoogleError(err));
+    })
     .finally(() => {
       button.disabled = false;
       button.textContent = "אישור ושמירה";

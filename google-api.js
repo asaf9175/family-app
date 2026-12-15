@@ -31,6 +31,11 @@ function savedToken() {
   return null;
 }
 
+/** True if a Google token is already here, so saving needs no permission window (and no tap). */
+export function hasSavedToken() {
+  return !!savedToken();
+}
+
 function getClient() {
   if (!window.google?.accounts?.oauth2) throw new Error("gis-not-loaded");
   if (!tokenClient) {

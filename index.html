@@ -104,16 +104,12 @@
         </details>
       </div>
 
-      <form id="voice-type-form" class="card form" hidden>
-        <p class="voice-status">מה סוג הפריט?</p>
+      <form id="voice-ask" class="card form" hidden>
+        <p id="voice-ask-question" class="voice-status"></p>
         <p id="voice-heard" class="voice-text"></p>
-        <div class="type-buttons">
-          <button type="button" class="btn big" data-type="event">📅 אירוע</button>
-          <button type="button" class="btn big" data-type="task">✔️ משימה</button>
-          <button type="button" class="btn big" data-type="birthday">🎂 יום הולדת</button>
-        </div>
-        <button id="voice-type-mic" class="btn" type="button">🎤 לענות בקול</button>
-        <p id="voice-type-status" class="muted small"></p>
+        <div id="voice-ask-options" class="type-buttons"></div>
+        <button id="voice-ask-mic" class="btn" type="button">🎤 לענות בקול</button>
+        <p id="voice-ask-status" class="muted small" aria-live="polite"></p>
       </form>
 
       <form id="voice-typed" class="card form">
@@ -192,6 +188,10 @@
           <textarea id="ev-notes" rows="2" maxlength="1000"></textarea>
         </label>
 
+        <div id="ev-voice-box" class="voice-confirm" hidden>
+          <p id="ev-voice-status" class="small" aria-live="polite"></p>
+          <button id="ev-voice-mic" class="btn" type="button">🎤 לענות בקול</button>
+        </div>
         <p id="event-error" class="error" hidden></p>
 
         <div class="actions">

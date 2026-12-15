@@ -23,7 +23,7 @@ import { openEventForm, firstName } from "./event-form.js";
 import { openVoice } from "./voice-screen.js";
 
 // Shown at the bottom of the screens, so it's easy to see whether the phone has the newest version.
-const APP_VERSION = "5";
+const APP_VERSION = "6";
 for (const el of document.querySelectorAll(".app-version")) el.textContent = "גרסה " + APP_VERSION;
 
 const app = initializeApp(firebaseConfig);
@@ -147,7 +147,7 @@ function startVoice() {
   openVoice({
     spouseNames: spouse ? [firstName(spouse)] : [],
     onResult: (parsed) => {
-      openEventForm(formContext(), parsed);
+      openEventForm(formContext(), parsed, { voiceConfirm: true });
       show("screen-event");
     },
     onCancel: goHome

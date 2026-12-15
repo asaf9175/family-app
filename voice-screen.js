@@ -1,11 +1,12 @@
-// The "add by voice" screen: listen → understand → (ask the type if needed) → confirmation form.
+// The "add by voice" screen: listen → understand → ask by voice what's missing (type, for whom) → confirmation form.
 import { listen, stopListening, cancelListening, speak, voiceSupported, explainVoiceError } from "./voice.js";
-import { parseHebrew, parseTypeAnswer } from "./hebrew-parser.js";
+import { parseHebrew, parseTypeAnswer, parseWhoAnswer } from "./hebrew-parser.js";
 
 const $ = (id) => document.getElementById(id);
 
 let ctx = null;        // { spouseNames, onResult(parsed), onCancel() }
 let parsed = null;
+let heardText = "";
 let listening = false;
 
 function setListening(on) {
@@ -27,7 +28,8 @@ export function openVoice(context) {
   cancelListening();
   $("voice-main").hidden = false;
   $("voice-typed").hidden = false;
-  $("voice-type-form").hidden = true;
+  $("voice-ask").hidden = true;
+  question = null;
   $("voice-text").textContent = "";
   $("voice-input").value = "";
   $("voice-error").hidden = true;
@@ -70,50 +72,133 @@ function startListening() {
 
 function handleText(text) {
   parsed = parseHebrew(text, { spouseNames: ctx.spouseNames || [] });
-  if (parsed.type) {
-    ctx.onResult(parsed);
-  } else {
-    askType(text);
-  }
+  heardText = text;
+  nextStep();
 }
 
-// ---- "What type is it?" ----
+/** Ask whatever is still missing, one question at a time, then open the confirmation form. */
+function nextStep() {
+  if (!parsed.type) {
+    return ask({
+      question: "מה סוג האירוע המבוקש?",
+      hint: "אירוע, משימה, או יום הולדת",
+      options: [
+        { value: "event", label: "📅 אירוע" },
+        { value: "task", label: "✔️ משימה" },
+        { value: "birthday", label: "🎂 יום הולדת" }
+      ],
+      parse: parseTypeAnswer,
+      onAnswer: (type) => {
+        parsed.type = type;
+        if (type === "birthday") parsed.allDay = true;
+        nextStep();
+      }
+    });
+  }
+  // Tasks are saved only in the creator's own Google Tasks, so there is no "for whom".
+  if (parsed.type !== "task" && !parsed.forWhom) {
+    const spouseName = (ctx.spouseNames || [])[0];
+    if (!spouseName) {
+      parsed.forWhom = "me";          // the spouse hasn't signed in yet
+    } else {
+      return ask({
+        question: "למי מיועד האירוע?",
+        hint: `לי, ל${spouseName}, או לשנינו`,
+        options: [
+          { value: "me", label: "🙋 לי" },
+          { value: "spouse", label: `💑 ל-${spouseName}` },
+          { value: "both", label: "👫 לשנינו" }
+        ],
+        parse: (t) => parseWhoAnswer(t, ctx.spouseNames || []),
+        onAnswer: (who) => {
+          parsed.forWhom = who;
+          nextStep();
+        }
+      });
+    }
+  }
+  quiet();
+  ctx.onResult(parsed);
+}
 
-function askType(text) {
+// ---- One spoken question with a spoken (or tapped) answer ----
+
+let question = null;   // the question on screen now
+let askId = 0;
+
+function quiet() {
+  cancelListening();
+  if ("speechSynthesis" in window) window.speechSynthesis.cancel();
+}
+
+function ask(q) {
+  quiet();
+  question = { ...q, id: ++askId, tries: 0 };
   $("voice-main").hidden = true;
   $("voice-typed").hidden = true;
-  $("voice-type-form").hidden = false;
-  $("voice-heard").textContent = `"${text}"`;
-  $("voice-type-status").textContent = "";
+  $("voice-ask").hidden = false;
+  $("voice-ask-question").textContent = q.question;
+  $("voice-heard").textContent = `"${heardText}"`;
+  $("voice-ask-status").textContent = "";
+  const box = $("voice-ask-options");
+  box.textContent = "";
+  for (const o of q.options) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "btn big";
+    b.textContent = o.label;
+    b.addEventListener("click", () => answer(o.value));
+    box.appendChild(b);
+  }
   window.scrollTo(0, 0);
-  speak("מה סוג הפריט? אירוע, משימה, או יום הולדת?").then(() => {
-    if (!$("voice-type-form").hidden) listenForType();
+  sayAndListen(`${q.question} ${q.hint}?`);
+}
+
+function sayAndListen(text) {
+  const id = question.id;
+  $("voice-ask-status").textContent = "🔊 " + text;
+  speak(text).then(() => {
+    if (question && question.id === id && !$("voice-ask").hidden) listenForAnswer();
   });
 }
 
-function listenForType() {
-  if (!voiceSupported) return;
-  $("voice-type-status").textContent = "מקשיב… אמרו: אירוע, משימה או יום הולדת";
+function listenForAnswer() {
+  if (!voiceSupported || !question) return;
+  const q = question;
+  $("voice-ask-status").textContent = `🎤 מקשיב… אמרו: ${q.hint}`;
+  $("voice-ask-mic").classList.add("listening");
+  const notUnderstood = () => {
+    if (question !== q) return;
+    q.tries++;
+    if (q.tries < 2) sayAndListen(`לא הבנתי. ${q.question} ${q.hint}?`);
+    else $("voice-ask-status").textContent = "לא הבנתי. בחרו באחד הכפתורים, או לחצו \"לענות בקול\" ונסו שוב.";
+  };
   listen({
-    onText: (t) => { $("voice-type-status").textContent = `שמעתי: ${t}`; },
+    onText: (t) => { $("voice-ask-status").textContent = `שמעתי: ${t}`; },
     onDone: (t) => {
-      const type = parseTypeAnswer(t);
-      if (type) chooseType(type);
-      else $("voice-type-status").textContent = "לא הבנתי. בחרו באחד הכפתורים, או לחצו \"לענות בקול\" ונסו שוב.";
+      $("voice-ask-mic").classList.remove("listening");
+      if (question !== q) return;
+      const value = t ? q.parse(t) : null;
+      if (value) answer(value);
+      else notUnderstood();
     },
-    onError: () => {
-      $("voice-type-status").textContent = "אפשר לבחור באחד הכפתורים, או ללחוץ \"לענות בקול\".";
+    onError: (code) => {
+      $("voice-ask-mic").classList.remove("listening");
+      if (question !== q) return;
+      if (code === "no-speech") return notUnderstood();
+      const msg = explainVoiceError(code);
+      $("voice-ask-status").textContent = (msg ? msg + " " : "") + "אפשר לבחור באחד הכפתורים.";
     }
   });
 }
 
-function chooseType(type) {
-  cancelListening();
-  if ("speechSynthesis" in window) window.speechSynthesis.cancel();
-  if (!parsed) return;
-  parsed.type = type;
-  if (type === "birthday") parsed.allDay = true;
-  ctx.onResult(parsed);
+function answer(value) {
+  if (!question || !parsed) return;
+  const q = question;
+  question = null;
+  quiet();
+  $("voice-ask").hidden = true;
+  q.onAnswer(value);
 }
 
 function setup() {
@@ -122,14 +207,13 @@ function setup() {
     else startListening();
   });
 
-  for (const b of document.querySelectorAll("#voice-type-form [data-type]")) {
-    b.addEventListener("click", () => chooseType(b.dataset.type));
-  }
-  $("voice-type-mic").addEventListener("click", () => {
-    if ("speechSynthesis" in window) window.speechSynthesis.cancel();
-    listenForType();
+  $("voice-ask-mic").addEventListener("click", () => {
+    if (!question) return;
+    quiet();
+    question.tries = 0;
+    listenForAnswer();
   });
-  $("voice-type-form").addEventListener("submit", (e) => e.preventDefault());
+  $("voice-ask").addEventListener("submit", (e) => e.preventDefault());
 
   // Typing (or keyboard dictation) instead of the mic button
   $("voice-typed").addEventListener("submit", (e) => {
@@ -143,8 +227,8 @@ function setup() {
   });
 
   $("voice-cancel").addEventListener("click", () => {
-    cancelListening();
-    if ("speechSynthesis" in window) window.speechSynthesis.cancel();
+    question = null;
+    quiet();
     setListening(false);
     ctx?.onCancel();
   });

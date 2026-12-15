@@ -231,6 +231,16 @@ p { margin: 0; }
 .voice-examples { width: 100%; text-align: start; color: var(--muted); font-size: 0.92rem; }
 .voice-examples summary { cursor: pointer; font-weight: 600; }
 .voice-examples ul { margin: 8px 0 0; padding-inline-start: 20px; }
+.voice-confirm {
+  background: #e6f0ed;
+  border-radius: 12px;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.voice-confirm p { margin: 0; font-weight: 600; }
+.btn.listening { outline: 3px solid #2e8b57; animation: pulse 1.2s infinite; }
 .type-buttons { display: flex; flex-direction: column; gap: 10px; }
 .heard {
   background: #e6f0ed;

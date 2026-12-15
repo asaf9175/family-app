@@ -213,3 +213,25 @@ export function parseTypeAnswer(text) {
   if (/אירוע|פגישה|ארוע/.test(t)) return "event";
   return null;
 }
+
+/**
+ * Answer to "למי מיועד האירוע?": "me", "spouse", "both" or null.
+ * @param {string[]} spouseNames e.g. ["מור"]
+ */
+export function parseWhoAnswer(text, spouseNames = []) {
+  const t = normalize(text || "");
+  const names = spouseNames.filter(Boolean).map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+  const spouse = ["אשתי", "בעלי", "בת הזוג", "בן הזוג", "בת זוגי", "בן זוגי", "זוגתי", "בת/בן הזוג", ...names].join("|");
+  if (/שנינו|כולנו|ביחד|יחד/.test(t) || new RegExp(`לי ו(?:ל|ב)?(?:${spouse})`).test(t)) return "both";
+  if (new RegExp(`(?:${spouse})`).test(t)) return "spouse";
+  if (/(^|\s)(לי|בשבילי|עבורי|אני|רק לי|אליי|אלי)(\s|$)/.test(t)) return "me";
+  return null;
+}
+
+/** Answer to "לשמור?": "yes", "no" or null. */
+export function parseYesNo(text) {
+  const t = normalize(text || "");
+  if (/(^|\s)(לא|ביטול|בטל|תבטל|עצור|רגע|תקן|לתקן|אל תשמור)(\s|$)/.test(t)) return "no";
+  if (/(^|\s)(כן|שמור|תשמור|לשמור|אישור|מאשר|מאשרת|אשר|בסדר|נכון|סבבה|יאללה|אוקיי|אוקי|בטח|מעולה)(\s|$)/.test(t)) return "yes";
+  return null;
+}
