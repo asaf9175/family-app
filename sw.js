@@ -1,6 +1,6 @@
 // Service worker: lets the app open fast and be installed on the home screen.
 // "Network first": always try to load the newest version, and use the saved copy only when offline.
-const CACHE = "family-app-v6";
+const CACHE = "family-app-v7";
 const APP_FILES = [
   "./",
   "index.html",

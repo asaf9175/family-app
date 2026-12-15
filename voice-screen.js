@@ -52,6 +52,7 @@ function startListening() {
   $("voice-status").textContent = "מקשיב… דברו עכשיו";
   setListening(true);
   listen({
+    silenceMs: 1600,   // a full sentence: allow a short pause between words
     onText: (t) => { $("voice-text").textContent = t; },
     onDone: (text) => {
       setListening(false);
@@ -174,6 +175,8 @@ function listenForAnswer() {
     else $("voice-ask-status").textContent = "לא הבנתי. בחרו באחד הכפתורים, או לחצו \"לענות בקול\" ונסו שוב.";
   };
   listen({
+    silenceMs: 1000,
+    isComplete: (t) => !!q.parse(t),
     onText: (t) => { $("voice-ask-status").textContent = `שמעתי: ${t}`; },
     onDone: (t) => {
       $("voice-ask-mic").classList.remove("listening");

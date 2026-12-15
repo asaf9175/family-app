@@ -173,6 +173,8 @@ function listenForConfirm(id, tries) {
     }
   };
   listen({
+    silenceMs: 1000,
+    isComplete: (t) => !!parseYesNo(t),
     onText: (t) => { if (id === confirmId) voiceStatus(`שמעתי: ${t}`); },
     onDone: (t) => {
       $("ev-voice-mic").classList.remove("listening");
