@@ -264,7 +264,7 @@ function updateForType() {
   $("ev-date-label").textContent = isBirthday ? "תאריך יום ההולדת" : "תאריך";
   $("ev-task-note").hidden = !isTask;
   $("ev-task-note").textContent = $("ev-allday").checked
-    ? "המשימה תופיע ביומן בראש היום, בלי התראה בשעה מסוימת."
+    ? "המשימה תופיע ביומן בראש היום. ההתראה היא לפי הגדרת \"יום שלם\" ב-Google Calendar."
     : "המשימה תישמר ביומן, עם התראה בטלפון בשעה שנבחרה.";
   $("ev-start-label").textContent = isTask ? "שעת ההתראה" : "משעה";
   $("ev-end-box").hidden = isTask;
@@ -384,6 +384,9 @@ function save({ byVoice = false } = {}) {
   if (type === "task") event.transparency = "transparent";   // a task doesn't make the time busy
   // Alert exactly at the chosen hour. An invited spouse gets alerts by their own calendar settings.
   if (timedTask) event.reminders = { useDefault: false, overrides: [{ method: "popup", minutes: 0 }] };
+  // All-day items: Google's API can't alert after midnight (e.g. 7:00 that day), so each person sets
+  // that once in their own Google Calendar settings, and we use their default.
+  if (allDay) event.reminders = { useDefault: true };
   if (type === "birthday") {
     event.recurrence = ["RRULE:FREQ=YEARLY"];   // every year
     event.transparency = "transparent";
