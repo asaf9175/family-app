@@ -1,4 +1,4 @@
-// Access to Google Calendar (and later Google Tasks) on behalf of the signed-in user.
+// Access to Google Calendar on behalf of the signed-in user.
 // Uses Google Identity Services: the browser receives a short-lived access token (about 1 hour).
 // Only the scopes in firebase-config.js are requested. There is no Gmail access.
 import { googleClientId, googleScopes } from "./firebase-config.js";
@@ -42,6 +42,7 @@ function getClient() {
     tokenClient = google.accounts.oauth2.initTokenClient({
       client_id: googleClientId,
       scope: googleScopes.join(" "),
+      include_granted_scopes: false,   // the token gets only these, not older permissions
       login_hint: accountEmail,
       callback: (resp) => {
         const p = pending;
@@ -124,20 +125,6 @@ export function createCalendarEvent(tokenPromise, event) {
   );
 }
 
-/** Create a task in the signed-in user's default Google Tasks list. due = "YYYY-MM-DD" or empty. */
-export async function createTask(tokenPromise, { title, notes, due }) {
-  await tokenPromise;
-  const saved = JSON.parse(sessionStorage.getItem(STORE_KEY) || "{}");
-  if (saved.scope && !saved.scope.includes("auth/tasks")) {
-    forgetToken();
-    throw new Error("tasks-not-granted");
-  }
-  const body = { title };
-  if (notes) body.notes = notes;
-  if (due) body.due = `${due}T00:00:00.000Z`;   // Google Tasks keeps only the date
-  return postJson(tokenPromise, "https://tasks.googleapis.com/tasks/v1/lists/@default/tasks", body, "tasks-");
-}
-
 /** Turn an error from this module into a short Hebrew message. */
 export function explainGoogleError(err) {
   const code = err?.message || "";
@@ -147,7 +134,5 @@ export function explainGoogleError(err) {
   if (code === "token-expired") return "פג תוקף החיבור ליומן. לחצו שוב על שמירה.";
   if (code === "gis-not-loaded") return "רכיב ההתחברות של Google עוד לא נטען. בדקו את החיבור לאינטרנט ונסו שוב.";
   if (code === "calendar-accessNotConfigured") return "ממשק Google Calendar לא מופעל בפרויקט ב-Google Cloud.";
-  if (code === "tasks-not-granted") return "לא סומנה הרשאה ל-Google Tasks. נסו לשמור שוב, וסמנו את האפשרות של המשימות בחלון ההרשאה.";
-  if (code === "tasks-accessNotConfigured") return "ממשק Google Tasks לא מופעל בפרויקט ב-Google Cloud.";
   return "השמירה נכשלה (" + code + "). נסו שוב.";
 }

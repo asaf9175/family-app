@@ -10,13 +10,12 @@ export const firebaseConfig = {
   appId: "1:716065947300:web:69aababc049a49bd0ff031"
 };
 
-// OAuth client ("Family App Web") used for the Google Calendar and Tasks access tokens.
+// OAuth client ("Family App Web") used for the Google Calendar access tokens.
 // Public by design; the client secret is NOT used and must never be stored here.
 export const googleClientId =
   "716065947300-uckfimcpbl34o46vo76q1pq9a7pujl2f.apps.googleusercontent.com";
 
 // The only Google permissions the app may request (privacy rule: no Gmail access).
 export const googleScopes = [
-  "https://www.googleapis.com/auth/calendar.events",
-  "https://www.googleapis.com/auth/tasks"
+  "https://www.googleapis.com/auth/calendar.events"
 ];

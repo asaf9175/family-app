@@ -128,38 +128,30 @@ function nextStep() {
     });
   }
   const isTask = parsed.type === "task";
-  if (!parsed.date && !parsed.noDate) {
+  if (!parsed.date) {
     return ask({
       question: "באיזה תאריך?",
-      hint: `למשל: מחר, יום שלישי הבא, 15 בינואר${isTask ? ", או בלי תאריך" : ""}`,
+      hint: "למשל: מחר, יום שלישי הבא, 15 בינואר",
       minMs: 3000,
       input: "date",
       options: [
         { value: dayFromNow(0), label: "היום" },
-        { value: dayFromNow(1), label: "מחר" },
-        ...(isTask ? [{ value: "none", label: "בלי תאריך" }] : [])
+        { value: dayFromNow(1), label: "מחר" }
       ],
-      parse: (t) => (isTask && /(בלי|ללא|אין) תאריך/.test(t) ? "none" : parseDateAnswer(t)),
+      parse: (t) => parseDateAnswer(t),
       onAnswer: (date) => {
-        if (date === "none") {          // no date means no hour either
-          parsed.noDate = true;
-          parsed.allDay = true;
-          parsed.start = parsed.end = null;
-        } else {
-          parsed.date = date;
-        }
+        parsed.date = date;
         nextStep();
       }
     });
   }
   if (!parsed.start && !parsed.allDay) {
-    const whole = isTask ? "בלי שעה" : "יום שלם";
     return ask({
       question: "באיזו שעה?",
-      hint: `למשל: ארבע וחצי, עשר בבוקר, או ${whole}`,
+      hint: "למשל: ארבע וחצי, עשר בבוקר, או יום שלם",
       minMs: 2000,
       input: "time",
-      options: [{ value: { allDay: true }, label: whole }],
+      options: [{ value: { allDay: true }, label: "יום שלם" }],
       parse: parseTimeAnswer,
       onAnswer: (time) => {
         if (time.allDay) parsed.allDay = true;
@@ -196,7 +188,7 @@ function nextStep() {
     });
   }
   // One-time, or how often? (A birthday always repeats every year.)
-  if (parsed.type !== "birthday" && !parsed.noDate && parsed.repeat === undefined) {
+  if (parsed.type !== "birthday" && parsed.repeat === undefined) {
     const setRepeat = (repeat) => {
       parsed.repeat = repeat;
       parsed.date = firstDate(repeat, parsed.date);   // "every Monday" starts on the first Monday
@@ -231,8 +223,6 @@ function nextStep() {
       onAnswer: setRepeat
     });
   }
-  // A task without a date can only sit in the creator's own Google Tasks.
-  if (parsed.noDate) parsed.forWhom = "me";
   if (!parsed.forWhom) {
     const spouseName = (ctx.spouseNames || [])[0];
     if (!spouseName) {
