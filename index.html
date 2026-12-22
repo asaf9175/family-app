@@ -184,6 +184,7 @@
             <option value="">חד פעמי</option>
             <option value="DAILY:1">כל יום</option>
             <option value="WEEKLY:1">כל שבוע</option>
+            <option value="DAYS">בימים קבועים בשבוע</option>
             <option value="WEEKLY:2">כל שבועיים</option>
             <option value="MONTHLY:1">כל חודש</option>
             <option value="MONTHLY:3">פעם ברבעון</option>
@@ -191,6 +192,18 @@
             <option id="ev-repeat-custom" value="custom" hidden></option>
           </select>
         </label>
+        <fieldset id="ev-days-box" class="field" hidden>
+          <legend>באילו ימים?</legend>
+          <div id="ev-days" class="segmented days">
+            <label><input type="checkbox" value="0" aria-label="יום ראשון"><span>א</span></label>
+            <label><input type="checkbox" value="1" aria-label="יום שני"><span>ב</span></label>
+            <label><input type="checkbox" value="2" aria-label="יום שלישי"><span>ג</span></label>
+            <label><input type="checkbox" value="3" aria-label="יום רביעי"><span>ד</span></label>
+            <label><input type="checkbox" value="4" aria-label="יום חמישי"><span>ה</span></label>
+            <label><input type="checkbox" value="5" aria-label="יום שישי"><span>ו</span></label>
+            <label><input type="checkbox" value="6" aria-label="שבת"><span>ש</span></label>
+          </div>
+        </fieldset>
 
         <label id="ev-location-box" class="field">
           <span>מיקום <span class="muted">(לא חובה)</span></span>

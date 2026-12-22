@@ -164,6 +164,11 @@ p { margin: 0; }
 .segmented input:disabled + span { opacity: 0.45; cursor: default; }
 .segmented input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 2px; }
 
+/* Weekday buttons: seven in one row, also on a narrow phone */
+.segmented.days { gap: 4px; }
+.segmented.days span { padding: 0; }
+.days-title { margin: 6px 0 0; font-weight: 600; }
+
 /* Saved */
 .success { display: flex; flex-direction: column; align-items: center; gap: 10px; text-align: center; }
 .success-mark {

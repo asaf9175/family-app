@@ -3,7 +3,7 @@
 import { getAccessToken, hasSavedToken, createCalendarEvent, explainGoogleError } from "./google-api.js";
 import { listen, cancelListening, speak, voiceSupported } from "./voice.js";
 import { parseYesNo } from "./hebrew-parser.js";
-import { toRRule, describeRepeat, fits } from "./repeat.js";
+import { toRRule, describeRepeat, fits, firstDate } from "./repeat.js";
 
 const TIME_ZONE = "Asia/Jerusalem";
 const $ = (id) => document.getElementById(id);
@@ -37,6 +37,10 @@ function selectedRepeat() {
   const v = $("ev-repeat").value;
   if (selectedType() === "birthday" || !v) return null;
   if (v === "custom") return customRepeat;
+  if (v === "DAYS") {
+    const days = [...document.querySelectorAll("#ev-days :checked")].map((c) => Number(c.value));
+    return { freq: "WEEKLY", interval: 1, days };
+  }
   const [freq, interval] = v.split(":");
   return { freq, interval: Number(interval) };
 }
@@ -45,7 +49,12 @@ function showRepeat(repeat, date) {
   customRepeat = null;
   $("ev-repeat-custom").hidden = true;
   $("ev-repeat").value = "";
+  for (const c of document.querySelectorAll("#ev-days input")) c.checked = !!repeat?.days?.includes(Number(c.value));
   if (!repeat) return;
+  if (repeat.freq === "WEEKLY" && repeat.interval === 1 && repeat.days?.length > 1) {
+    $("ev-repeat").value = "DAYS";
+    return;
+  }
   // A weekly rule on one day, or a monthly rule on a day number, simply follows the date.
   const follows = !repeat.days?.length || (repeat.freq === "WEEKLY" && repeat.days.length === 1);
   if (follows) $("ev-repeat").value = `${repeat.freq}:${repeat.interval}`;
@@ -270,6 +279,7 @@ function updateForType() {
   $("ev-end-box").hidden = isTask;
   $("ev-allday-box").hidden = isBirthday;
   $("ev-repeat-box").hidden = isBirthday;
+  $("ev-days-box").hidden = isBirthday || $("ev-repeat").value !== "DAYS";
   $("ev-location-box").hidden = isTask || isBirthday;
   $("ev-times").hidden = isBirthday || $("ev-allday").checked;
   const start = $("ev-start").value;
@@ -338,7 +348,7 @@ function save({ byVoice = false } = {}) {
   $("event-error").hidden = true;
   const type = selectedType();
   const title = $("ev-title").value.trim();
-  const date = $("ev-date").value;
+  let date = $("ev-date").value;
   const allDay = type === "birthday" || $("ev-allday").checked;
   const start = $("ev-start").value;
   const end = $("ev-end").value;
@@ -351,6 +361,9 @@ function save({ byVoice = false } = {}) {
   if (!title) return showError(type === "task" ? "נא לכתוב מה המשימה." : "נא לכתוב מה האירוע.");
   if (!date) return showError("נא לבחור תאריך.");
   const repeat = selectedRepeat();
+  if (repeat?.days && !repeat.days.length) return showError("נא לסמן באילו ימים בשבוע.");
+  // Chosen weekdays: start on the first of them, from the chosen date on.
+  if (repeat && $("ev-repeat").value === "DAYS") $("ev-date").value = date = firstDate(repeat, date);
   if (repeat && !fits(repeat, date)) return showError("התאריך לא מתאים לחזרה שנבחרה (" + describeRepeat(repeat) + "). שנו את התאריך או את החזרה.");
   if (timedTask && !start) return showError("נא לבחור שעה, או לסמן \"יום שלם\".");
   if (type === "event" && !allDay) {

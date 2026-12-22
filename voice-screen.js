@@ -3,7 +3,7 @@
 // (A sentence typed in the box may hold all the details; only what's missing is asked.)
 import { listen, stopListening, cancelListening, speak, voiceSupported, explainVoiceError } from "./voice.js";
 import { parseHebrew, parseTypeAnswer, parseWhoAnswer, parseDateAnswer, parseTimeAnswer, parseDurationAnswer, parseOnceAnswer, parseFrequencyAnswer } from "./hebrew-parser.js";
-import { firstDate } from "./repeat.js";
+import { firstDate, DAY_LABELS } from "./repeat.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -200,6 +200,7 @@ function nextStep() {
         hint: "כן או לא",
         options: [{ value: "once", label: "כן, חד פעמי" }, { value: "repeat", label: "🔁 לא, חוזר" }],
         parse: parseOnceAnswer,
+        silenceMs: 2000,       // "לא, בימים ראשון, שלישי..."; a plain yes or no still ends quickly
         onAnswer: (a) => {
           if (a === "once") parsed.repeat = null;
           else if (a === "repeat") parsed.repeats = true;
@@ -210,8 +211,10 @@ function nextStep() {
     }
     return ask({
       question: "מה התדירות?",
-      hint: "למשל: כל שבוע ביום שני, פעם בשבועיים ביום שלישי, פעם ברבעון",
-      minMs: 3000,
+      hint: "למשל: כל שבוע ביום שני, בימים ראשון, שלישי ושבת, או פעם ברבעון",
+      minMs: 4000,
+      silenceMs: 2000,       // a list of days has pauses in it
+      dayPicker: true,
       options: [
         { value: { freq: "DAILY", interval: 1 }, label: "כל יום" },
         { value: { freq: "WEEKLY", interval: 1 }, label: "כל שבוע" },
@@ -280,8 +283,49 @@ function ask(q) {
     box.appendChild(b);
   }
   if (q.input) addPicker(box, q);
+  if (q.dayPicker) addDayPicker(box);
   window.scrollTo(0, 0);
   sayAndListen(q.sayHint ? `${q.question} ${q.hint}?` : q.question);
+}
+
+/** They started choosing by hand: stop talking and listening. */
+function choseToTap() {
+  if (!question) return;
+  question.id = ++askId;
+  quiet();
+  $("voice-ask-mic").classList.remove("listening");
+  $("voice-ask-status").textContent = "בחרו ולחצו \"אישור\".";
+}
+
+/** Tap one or more weekdays, for "every week on these days". */
+function addDayPicker(box) {
+  const title = document.createElement("p");
+  title.className = "days-title";
+  title.textContent = "או בימים קבועים, כל שבוע:";
+  const row = document.createElement("div");
+  row.className = "segmented days";
+  ["א", "ב", "ג", "ד", "ה", "ו", "ש"].forEach((letter, day) => {
+    const label = document.createElement("label");
+    const check = document.createElement("input");
+    check.type = "checkbox";
+    check.value = day;
+    check.setAttribute("aria-label", DAY_LABELS[day]);
+    const span = document.createElement("span");
+    span.textContent = letter;
+    label.append(check, span);
+    row.appendChild(label);
+  });
+  row.addEventListener("change", choseToTap);
+  const ok = document.createElement("button");
+  ok.type = "button";
+  ok.className = "btn";
+  ok.textContent = "אישור הימים";
+  ok.addEventListener("click", () => {
+    const days = [...row.querySelectorAll(":checked")].map((c) => Number(c.value));
+    if (days.length) answer({ freq: "WEEKLY", interval: 1, days });
+    else $("voice-ask-status").textContent = "סמנו לפחות יום אחד.";
+  });
+  box.append(title, row, ok);
 }
 
 /** A date or time picker, for whoever prefers to tap. */
@@ -295,14 +339,7 @@ function addPicker(box, q) {
   ok.type = "button";
   ok.className = "btn";
   ok.textContent = "אישור";
-  // Opening the picker means they chose to tap: stop talking and listening.
-  input.addEventListener("focus", () => {
-    if (!question) return;
-    question.id = ++askId;
-    quiet();
-    $("voice-ask-mic").classList.remove("listening");
-    $("voice-ask-status").textContent = "בחרו ולחצו \"אישור\".";
-  });
+  input.addEventListener("focus", choseToTap);
   ok.addEventListener("click", () => {
     if (input.value) answer(q.input === "time" ? { start: input.value } : input.value);
   });
@@ -332,8 +369,8 @@ function listenForAnswer() {
   listen({
     // With a minimum time, never cut early: "שלוש" may continue to "שלוש וחצי".
     minMs: q.minMs || 0,
-    silenceMs: q.minMs ? 1300 : 1000,
-    isComplete: q.minMs ? null : (t) => !!q.parse(t),
+    silenceMs: q.silenceMs || (q.minMs ? 1300 : 1000),
+    isComplete: q.minMs ? null : (t) => typeof q.parse(t) === "string",
     onText: (t) => { $("voice-ask-status").textContent = `שמעתי: ${t}`; },
     onDone: (t) => {
       $("voice-ask-mic").classList.remove("listening");

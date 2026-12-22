@@ -4,6 +4,7 @@
 
 const CODES = ["SU", "MO", "TU", "WE", "TH", "FR", "SA"];
 const NAMES = ["ראשון", "שני", "שלישי", "רביעי", "חמישי", "שישי", "שבת"];
+export const DAY_LABELS = NAMES.map((n) => (n === "שבת" ? n : `יום ${n}`));
 const NTH = { 1: "הראשון", 2: "השני", 3: "השלישי", 4: "הרביעי", [-1]: "האחרון" };
 const pad = (n) => String(n).padStart(2, "0");
 const toDate = (iso) => { const [y, m, d] = iso.split("-").map(Number); return new Date(y, m - 1, d); };

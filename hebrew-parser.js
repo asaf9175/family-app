@@ -299,13 +299,42 @@ export function parseTimeAnswer(text) {
   return null;
 }
 
+const DAY_NAMES = Object.keys(WEEKDAYS);
+
+/** "ימים א, ג, ה" → "ימים ראשון שלישי חמישי". A lone "ו" before another day is "and", not Friday. */
+function dayLettersToNames(t) {
+  if (!/ [בו]?(?:יום|ימים|ימי) /.test(t)) return t;
+  const letters = { "א": 0, "ב": 1, "ג": 2, "ד": 3, "ה": 4, "ו": 5, "ש": 6 };
+  return t.replace(/(\s)(ו?)([אבגדהוש])(['׳]?)(?=\s)/g, (all, space, and, letter, mark, at) => {
+    const next = t.slice(at + all.length);
+    if (letter === "ו" && !mark && new RegExp(`^ (?:[אבגדהש]['׳]? |${DAY_NAMES.join("|")})`).test(next)) return " ";
+    return space + DAY_NAMES[letters[letter]];
+  });
+}
+
+/** All the weekdays mentioned, in order: a list, a range ("ראשון עד חמישי") or "כל יום חוץ משבת". */
+function mentionedDays(t) {
+  const D = `(${DAY_NAMES.join("|")})`;
+  const range = t.match(new RegExp(` מ?(?:יום )?${D} (?:ו?עד) (?:יום )?${D}(?= )`));
+  const [listed, excluded = ""] = t.split(/ (?:חוץ|למעט|מלבד|פרט ל)/);
+  const find = (part) => [...` ${part} `.matchAll(new RegExp(`\\s(?:ומ|ול|וב|[בלומ])?${D}(?=\\s)`, "g"))].map((m) => WEEKDAYS[m[1]]);
+  const all = [0, 1, 2, 3, 4, 5, 6];
+  let days = find(listed);
+  if (range) {
+    const [from, to] = [WEEKDAYS[range[1]], WEEKDAYS[range[2]]];
+    days = days.concat(all.filter((d) => (from <= to ? d >= from && d <= to : d >= from || d <= to)));
+  }
+  const not = find(excluded);
+  if (not.length) days = (days.length ? days : all).filter((d) => !not.includes(d));
+  return [...new Set(days)].sort();
+}
+
 /** Answer to "מה התדירות?": a repeat object (see repeat.js) or null. */
 export function parseFrequencyAnswer(text) {
-  const t = wordsToDigits(normalize(text || ""));
+  const t = dayLettersToNames(wordsToDigits(normalize(text || "")));
   const repeat = (freq, interval) => ({ freq, interval });
   const DAY = "(ראשון|שני|שלישי|רביעי|חמישי|שישי|שבת)";
-  const days = [...t.matchAll(new RegExp(`\\s[בלו]?(?:ב)?${DAY}(?=\\s)`, "g"))].map((m) => WEEKDAYS[m[1]]);
-  const unique = [...new Set(days)].sort();
+  const unique = mentionedDays(t);
   const nth = t.match(new RegExp(`${DAY} ה(ראשון|שני|שלישי|רביעי|אחרון) `));
   const count = (unit) => Number((t.match(new RegExp(`(\\d{1,2}) ${unit}`)) || [])[1]);
   const has = (re) => re.test(t);
