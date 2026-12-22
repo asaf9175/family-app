@@ -57,7 +57,7 @@
         <span class="mic-icon" aria-hidden="true">🎤</span>
         <span>
           <strong>הוספה בקול</strong>
-          <small>למשל: "רופא שיניים לנועה מחר בארבע"</small>
+          <small>אומרים את השם, ועונים על השאלות</small>
         </span>
       </button>
 
@@ -93,13 +93,11 @@
         <p id="voice-text" class="voice-text" aria-live="polite"></p>
         <p id="voice-error" class="error" hidden></p>
         <details class="voice-examples">
-          <summary>דוגמאות למשפטים</summary>
+          <summary>איך זה עובד?</summary>
           <ul>
-            <li>רופא שיניים לנועה מחר בשעה ארבע</li>
-            <li>ארוחת ערב לשנינו ביום שישי בשבע וחצי בערב</li>
-            <li>חוג כדורגל ביום רביעי מ-4 עד 6</li>
-            <li>יום הולדת לסבתא ב-15 בינואר</li>
-            <li>משימה לשלם חשבון חשמל עד יום חמישי</li>
+            <li>קודם אומרים רק את השם, למשל: "יום הולדת לשי בגן" או "שיננית"</li>
+            <li>אחר כך עונים בקול על השאלות: סוג, תאריך, שעה, משך, תדירות ולמי</li>
+            <li>בשאלת השעה אפשר לענות גם "יום שלם" (ובמשימה: "בלי שעה")</li>
           </ul>
         </details>
       </div>
@@ -114,7 +112,7 @@
 
       <form id="voice-typed" class="card form">
         <label class="field">
-          <span>או כתבו כאן (אפשר גם בהכתבה מהמקלדת)</span>
+          <span>או כתבו משפט שלם, כולל תאריך ושעה</span>
           <input id="voice-input" type="text" maxlength="300" autocomplete="off" placeholder="למשל: פגישה עם דני ביום שלישי ב-10">
         </label>
         <button class="btn primary" type="submit">המשך</button>
@@ -155,7 +153,7 @@
           </div>
           <p id="ev-no-spouse" class="muted small" hidden>בן/בת הזוג עוד לא התחברו לאפליקציה, לכן אפשר כרגע ליצור אירועים רק לעצמך.</p>
         </fieldset>
-        <p id="ev-task-note" class="muted small" hidden>המשימה תישמר ב-Google Tasks שלך, ותופיע גם ביומן שלך.</p>
+        <p id="ev-task-note" class="muted small" hidden></p>
 
         <label class="field">
           <span id="ev-date-label">תאריך</span>
@@ -164,19 +162,35 @@
 
         <label id="ev-allday-box" class="check">
           <input id="ev-allday" type="checkbox">
-          <span>יום שלם</span>
+          <span id="ev-allday-label">יום שלם</span>
         </label>
 
         <div id="ev-times" class="row">
           <label class="field">
-            <span>משעה</span>
+            <span id="ev-start-label">משעה</span>
             <input id="ev-start" type="time" step="300">
           </label>
-          <label class="field">
+          <label id="ev-end-box" class="field">
             <span>עד שעה</span>
             <input id="ev-end" type="time" step="300">
           </label>
         </div>
+
+        <p id="ev-overnight" class="muted small" hidden>האירוע מסתיים למחרת.</p>
+
+        <label id="ev-repeat-box" class="field">
+          <span>חזרה</span>
+          <select id="ev-repeat">
+            <option value="">חד פעמי</option>
+            <option value="DAILY:1">כל יום</option>
+            <option value="WEEKLY:1">כל שבוע</option>
+            <option value="WEEKLY:2">כל שבועיים</option>
+            <option value="MONTHLY:1">כל חודש</option>
+            <option value="MONTHLY:3">פעם ברבעון</option>
+            <option value="YEARLY:1">כל שנה</option>
+            <option id="ev-repeat-custom" value="custom" hidden></option>
+          </select>
+        </label>
 
         <label id="ev-location-box" class="field">
           <span>מיקום <span class="muted">(לא חובה)</span></span>

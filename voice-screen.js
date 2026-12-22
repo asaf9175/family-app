@@ -1,12 +1,16 @@
-// The "add by voice" screen: listen → understand → ask by voice what's missing (type, for whom) → confirmation form.
+// The "add by voice" screen. The first recording is only the name, kept exactly as said.
+// Then one spoken question at a time: type → date → time → length → one-time or repeating → for whom → confirmation form.
+// (A sentence typed in the box may hold all the details; only what's missing is asked.)
 import { listen, stopListening, cancelListening, speak, voiceSupported, explainVoiceError } from "./voice.js";
-import { parseHebrew, parseTypeAnswer, parseWhoAnswer } from "./hebrew-parser.js";
+import { parseHebrew, parseTypeAnswer, parseWhoAnswer, parseDateAnswer, parseTimeAnswer, parseDurationAnswer, parseOnceAnswer, parseFrequencyAnswer } from "./hebrew-parser.js";
+import { firstDate } from "./repeat.js";
 
 const $ = (id) => document.getElementById(id);
 
 let ctx = null;        // { spouseNames, onResult(parsed), onCancel() }
 let parsed = null;
 let heardText = "";
+let answersHeard = [];   // the spoken answers, shown on the confirmation form
 let listening = false;
 
 function setListening(on) {
@@ -49,10 +53,11 @@ export function openVoice(context) {
 function startListening() {
   $("voice-error").hidden = true;
   $("voice-text").textContent = "";
-  $("voice-status").textContent = "מקשיב… דברו עכשיו";
+  $("voice-status").textContent = "מקשיב… אמרו רק את השם";
   setListening(true);
   listen({
-    silenceMs: 1600,   // a full sentence: allow a short pause between words
+    minMs: 4000,       // the name: at least 4 seconds, longer while they are still talking
+    silenceMs: 1600,
     onText: (t) => { $("voice-text").textContent = t; },
     onDone: (text) => {
       setListening(false);
@@ -61,7 +66,7 @@ function startListening() {
         showVoiceError("no-speech");
         return;
       }
-      handleText(text);
+      handleName(text);
     },
     onError: (code) => {
       setListening(false);
@@ -71,10 +76,35 @@ function startListening() {
   });
 }
 
-function handleText(text) {
+/** Spoken: the whole recording is the name. */
+function handleName(text) {
+  const title = text.replace(/[\s.,]+$/, "").trim();
+  parsed = { type: null, forWhom: null, title, date: null, start: null, end: null, allDay: false };
+  begin(title);
+}
+
+/** Typed: a free sentence that may include the date, the time and so on. */
+function handleTyped(text) {
   parsed = parseHebrew(text, { spouseNames: ctx.spouseNames || [] });
+  begin(text);
+}
+
+function begin(text) {
   heardText = text;
+  answersHeard = [];
   nextStep();
+}
+
+const pad = (n) => String(n).padStart(2, "0");
+function dayFromNow(n) {
+  const d = new Date();
+  d.setDate(d.getDate() + n);
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+function addMinutes(time, minutes) {
+  const [h, m] = time.split(":").map(Number);
+  const t = (h * 60 + m + minutes) % 1440;
+  return `${pad(Math.floor(t / 60))}:${pad(t % 60)}`;
 }
 
 /** Ask whatever is still missing, one question at a time, then open the confirmation form. */
@@ -83,6 +113,7 @@ function nextStep() {
     return ask({
       question: "מה סוג האירוע המבוקש?",
       hint: "אירוע, משימה, או יום הולדת",
+      sayHint: true,
       options: [
         { value: "event", label: "📅 אירוע" },
         { value: "task", label: "✔️ משימה" },
@@ -91,19 +122,125 @@ function nextStep() {
       parse: parseTypeAnswer,
       onAnswer: (type) => {
         parsed.type = type;
-        if (type === "birthday") parsed.allDay = true;
+        if (type === "birthday") { parsed.allDay = true; parsed.start = parsed.end = null; }
         nextStep();
       }
     });
   }
-  // Tasks are saved only in the creator's own Google Tasks, so there is no "for whom".
-  if (parsed.type !== "task" && !parsed.forWhom) {
+  const isTask = parsed.type === "task";
+  if (!parsed.date && !parsed.noDate) {
+    return ask({
+      question: "באיזה תאריך?",
+      hint: `למשל: מחר, יום שלישי הבא, 15 בינואר${isTask ? ", או בלי תאריך" : ""}`,
+      minMs: 3000,
+      input: "date",
+      options: [
+        { value: dayFromNow(0), label: "היום" },
+        { value: dayFromNow(1), label: "מחר" },
+        ...(isTask ? [{ value: "none", label: "בלי תאריך" }] : [])
+      ],
+      parse: (t) => (isTask && /(בלי|ללא|אין) תאריך/.test(t) ? "none" : parseDateAnswer(t)),
+      onAnswer: (date) => {
+        if (date === "none") {          // no date means no hour either
+          parsed.noDate = true;
+          parsed.allDay = true;
+          parsed.start = parsed.end = null;
+        } else {
+          parsed.date = date;
+        }
+        nextStep();
+      }
+    });
+  }
+  if (!parsed.start && !parsed.allDay) {
+    const whole = isTask ? "בלי שעה" : "יום שלם";
+    return ask({
+      question: "באיזו שעה?",
+      hint: `למשל: ארבע וחצי, עשר בבוקר, או ${whole}`,
+      minMs: 2000,
+      input: "time",
+      options: [{ value: { allDay: true }, label: whole }],
+      parse: parseTimeAnswer,
+      onAnswer: (time) => {
+        if (time.allDay) parsed.allDay = true;
+        else {
+          parsed.start = time.start;
+          parsed.end = time.end || null;
+        }
+        nextStep();
+      }
+    });
+  }
+  // Only a timed event has a length (not a task, a birthday or a whole day).
+  if (parsed.type === "event" && !parsed.allDay && !parsed.end) {
+    return ask({
+      question: "כמה זמן נמשך האירוע?",
+      hint: "למשל: שעה, שעה וחצי, שעתיים ו-45 דקות",
+      minMs: 3000,
+      options: [
+        { value: { minutes: 30 }, label: "חצי שעה" },
+        { value: { minutes: 60 }, label: "שעה" },
+        { value: { minutes: 90 }, label: "שעה וחצי" },
+        { value: { minutes: 120 }, label: "שעתיים" }
+      ],
+      parse: parseDurationAnswer,
+      onAnswer: (length) => {
+        if (length.allDay) {
+          parsed.allDay = true;
+          parsed.start = null;
+        } else {
+          parsed.end = addMinutes(parsed.start, length.minutes);
+        }
+        nextStep();
+      }
+    });
+  }
+  // One-time, or how often? (A birthday always repeats every year.)
+  if (parsed.type !== "birthday" && !parsed.noDate && parsed.repeat === undefined) {
+    const setRepeat = (repeat) => {
+      parsed.repeat = repeat;
+      parsed.date = firstDate(repeat, parsed.date);   // "every Monday" starts on the first Monday
+      nextStep();
+    };
+    if (!parsed.repeats) {
+      return ask({
+        question: isTask ? "האם המשימה חד פעמית?" : "האם האירוע חד פעמי?",
+        hint: "כן או לא",
+        options: [{ value: "once", label: "כן, חד פעמי" }, { value: "repeat", label: "🔁 לא, חוזר" }],
+        parse: parseOnceAnswer,
+        onAnswer: (a) => {
+          if (a === "once") parsed.repeat = null;
+          else if (a === "repeat") parsed.repeats = true;
+          else return setRepeat(a);
+          nextStep();
+        }
+      });
+    }
+    return ask({
+      question: "מה התדירות?",
+      hint: "למשל: כל שבוע ביום שני, פעם בשבועיים ביום שלישי, פעם ברבעון",
+      minMs: 3000,
+      options: [
+        { value: { freq: "DAILY", interval: 1 }, label: "כל יום" },
+        { value: { freq: "WEEKLY", interval: 1 }, label: "כל שבוע" },
+        { value: { freq: "WEEKLY", interval: 2 }, label: "כל שבועיים" },
+        { value: { freq: "MONTHLY", interval: 1 }, label: "כל חודש" },
+        { value: { freq: "MONTHLY", interval: 3 }, label: "פעם ברבעון" }
+      ],
+      parse: parseFrequencyAnswer,
+      onAnswer: setRepeat
+    });
+  }
+  // A task without a date can only sit in the creator's own Google Tasks.
+  if (parsed.noDate) parsed.forWhom = "me";
+  if (!parsed.forWhom) {
     const spouseName = (ctx.spouseNames || [])[0];
     if (!spouseName) {
       parsed.forWhom = "me";          // the spouse hasn't signed in yet
     } else {
       return ask({
-        question: "למי מיועד האירוע?",
+        question: isTask ? "למי מיועדת המשימה?" : "למי מיועד האירוע?",
+        sayHint: true,
         hint: `לי, ל${spouseName}, או לשנינו`,
         options: [
           { value: "me", label: "🙋 לי" },
@@ -119,6 +256,7 @@ function nextStep() {
     }
   }
   quiet();
+  parsed.heard = [heardText, ...answersHeard].join(" · ");
   ctx.onResult(parsed);
 }
 
@@ -151,8 +289,35 @@ function ask(q) {
     b.addEventListener("click", () => answer(o.value));
     box.appendChild(b);
   }
+  if (q.input) addPicker(box, q);
   window.scrollTo(0, 0);
-  sayAndListen(`${q.question} ${q.hint}?`);
+  sayAndListen(q.sayHint ? `${q.question} ${q.hint}?` : q.question);
+}
+
+/** A date or time picker, for whoever prefers to tap. */
+function addPicker(box, q) {
+  const row = document.createElement("div");
+  row.className = "picker";
+  const input = document.createElement("input");
+  input.type = q.input;
+  input.setAttribute("aria-label", q.question);
+  const ok = document.createElement("button");
+  ok.type = "button";
+  ok.className = "btn";
+  ok.textContent = "אישור";
+  // Opening the picker means they chose to tap: stop talking and listening.
+  input.addEventListener("focus", () => {
+    if (!question) return;
+    question.id = ++askId;
+    quiet();
+    $("voice-ask-mic").classList.remove("listening");
+    $("voice-ask-status").textContent = "בחרו ולחצו \"אישור\".";
+  });
+  ok.addEventListener("click", () => {
+    if (input.value) answer(q.input === "time" ? { start: input.value } : input.value);
+  });
+  row.append(input, ok);
+  box.appendChild(row);
 }
 
 function sayAndListen(text) {
@@ -175,15 +340,19 @@ function listenForAnswer() {
     else $("voice-ask-status").textContent = "לא הבנתי. בחרו באחד הכפתורים, או לחצו \"לענות בקול\" ונסו שוב.";
   };
   listen({
-    silenceMs: 1000,
-    isComplete: (t) => !!q.parse(t),
+    // With a minimum time, never cut early: "שלוש" may continue to "שלוש וחצי".
+    minMs: q.minMs || 0,
+    silenceMs: q.minMs ? 1300 : 1000,
+    isComplete: q.minMs ? null : (t) => !!q.parse(t),
     onText: (t) => { $("voice-ask-status").textContent = `שמעתי: ${t}`; },
     onDone: (t) => {
       $("voice-ask-mic").classList.remove("listening");
       if (question !== q) return;
       const value = t ? q.parse(t) : null;
-      if (value) answer(value);
-      else notUnderstood();
+      if (value) {
+        answersHeard.push(t);
+        answer(value);
+      } else notUnderstood();
     },
     onError: (code) => {
       $("voice-ask-mic").classList.remove("listening");
@@ -213,6 +382,7 @@ function setup() {
   $("voice-ask-mic").addEventListener("click", () => {
     if (!question) return;
     quiet();
+    question.id = ++askId;
     question.tries = 0;
     listenForAnswer();
   });
@@ -226,7 +396,7 @@ function setup() {
     cancelListening();
     setListening(false);
     $("voice-input").blur();
-    handleText(text);
+    handleTyped(text);
   });
 
   $("voice-cancel").addEventListener("click", () => {

@@ -3,6 +3,7 @@
 import { getAccessToken, hasSavedToken, createCalendarEvent, createTask, explainGoogleError } from "./google-api.js";
 import { listen, cancelListening, speak, voiceSupported } from "./voice.js";
 import { parseYesNo } from "./hebrew-parser.js";
+import { toRRule, describeRepeat, fits } from "./repeat.js";
 
 const TIME_ZONE = "Asia/Jerusalem";
 const $ = (id) => document.getElementById(id);
@@ -24,11 +25,48 @@ function nextDay(dateStr) {
   const [y, m, d] = dateStr.split("-").map(Number);
   return new Date(Date.UTC(y, m - 1, d + 1)).toISOString().slice(0, 10);
 }
+/** Length of an event; an end before the start means it ends the next day. */
+function lengthOf(start, end) {
+  return (toMinutes(end) - toMinutes(start) + 1440) % 1440;
+}
+const MAX_OVERNIGHT = 12 * 60;   // longer than this is more likely a typing mistake
+
+/** A task goes to Google Tasks only without an hour, one-time and only for me: its API can't store
+ *  an hour or a repeat, and can't send to someone else. Any other task goes to the calendar. */
+function goesToGoogleTasks() {
+  return selectedType() === "task" && $("ev-allday").checked && selectedWho() === "me" && !selectedRepeat();
+}
+
+let customRepeat = null;   // a spoken rule that isn't one of the list's simple choices
+
+function selectedRepeat() {
+  const v = $("ev-repeat").value;
+  if (selectedType() === "birthday" || !v) return null;
+  if (v === "custom") return customRepeat;
+  const [freq, interval] = v.split(":");
+  return { freq, interval: Number(interval) };
+}
+
+function showRepeat(repeat, date) {
+  customRepeat = null;
+  $("ev-repeat-custom").hidden = true;
+  $("ev-repeat").value = "";
+  if (!repeat) return;
+  // A weekly rule on one day, or a monthly rule on a day number, simply follows the date.
+  const follows = !repeat.days?.length || (repeat.freq === "WEEKLY" && repeat.days.length === 1);
+  if (follows) $("ev-repeat").value = `${repeat.freq}:${repeat.interval}`;
+  if ($("ev-repeat").value) return;
+  customRepeat = follows ? { freq: repeat.freq, interval: repeat.interval } : repeat;
+  $("ev-repeat-custom").textContent = describeRepeat(customRepeat, date);
+  $("ev-repeat-custom").hidden = false;
+  $("ev-repeat").value = "custom";
+}
 export function firstName(member) {
   return (member?.name || "").split(" ")[0] || member?.email || "";
 }
 
 const selectedType = () => document.querySelector('input[name="ev-type"]:checked')?.value || "event";
+const selectedWho = () => document.querySelector('input[name="ev-for"]:checked')?.value || "me";
 
 let ctx = null;            // { me, spouse, onClose, onAnother }
 let lastStart = "";
@@ -67,6 +105,7 @@ export function openEventForm(context, prefill = null, options = {}) {
     $("ev-allday").checked = !!prefill.allDay;
     const who = prefill.forWhom && (prefill.forWhom === "me" || spouse) ? prefill.forWhom : "me";
     $(`ev-for-${who}`).checked = true;
+    showRepeat(prefill.repeat, prefill.date);
     lastStart = prefill.start || "";
   } else {
     // By hand: today, the next full hour, for one hour.
@@ -78,6 +117,7 @@ export function openEventForm(context, prefill = null, options = {}) {
     $("ev-start").value = start;
     $("ev-end").value = fromMinutes(toMinutes(start) + 60);
     $("ev-for-me").checked = true;
+    showRepeat(null);
     lastStart = start;
   }
   updateForType();
@@ -107,8 +147,9 @@ function voiceStatus(text) {
 function missingText() {
   const type = selectedType();
   if (!$("ev-title").value.trim()) return type === "task" ? "לא הבנתי מה המשימה." : "לא הבנתי את שם האירוע.";
-  if (type !== "task" && !$("ev-date").value) return "לא הבנתי את התאריך.";
-  if (type === "event" && !$("ev-allday").checked && (!$("ev-start").value || !$("ev-end").value)) return "לא הבנתי את השעה.";
+  if (!goesToGoogleTasks() && !$("ev-date").value) return "לא הבנתי את התאריך.";
+  if (type !== "birthday" && !$("ev-allday").checked && !$("ev-start").value) return "לא הבנתי את השעה.";
+  if (type === "event" && !$("ev-allday").checked && !$("ev-end").value) return "לא הבנתי כמה זמן נמשך האירוע.";
   return "";
 }
 
@@ -123,6 +164,14 @@ function spokenDate(iso) {
   return day.toLocaleDateString("he-IL", { weekday: "long", day: "numeric", month: "long" });
 }
 
+function spokenLength(minutes) {
+  const h = Math.floor(minutes / 60);
+  const m = minutes % 60;
+  if (!h) return m === 30 ? "חצי שעה" : `${m} דקות`;
+  const hours = h === 1 ? "שעה" : h === 2 ? "שעתיים" : `${h} שעות`;
+  return !m ? hours : m === 30 ? `${hours} וחצי` : m === 15 ? `${hours} ורבע` : `${hours} ו-${m} דקות`;
+}
+
 /** A short summary of the form, to read aloud. */
 export function spokenSummary() {
   const type = selectedType();
@@ -131,15 +180,20 @@ export function spokenSummary() {
   const label = type === "task" ? "משימה: " : type === "birthday" ? "יום הולדת: " : "אירוע: ";
   parts.push(type === "birthday" && title.startsWith("יום הולדת") ? title : label + title);
   const date = $("ev-date").value;
-  if (date) parts.push((type === "task" ? "עד " : "") + spokenDate(date));
-  if (type === "event") {
-    if ($("ev-allday").checked) parts.push("יום שלם");
-    else if ($("ev-start").value) parts.push(`בשעה ${$("ev-start").value}`);
+  const repeat = selectedRepeat();
+  if (date && repeat) parts.push(describeRepeat(repeat, date), `החל מ${spokenDate(date)}`);
+  else if (date) parts.push(spokenDate(date));
+  if (type !== "birthday") {
+    const start = $("ev-start").value;
+    const end = $("ev-end").value;
+    if ($("ev-allday").checked) parts.push(type === "task" ? "בלי שעה" : "יום שלם");
+    else if (start) {
+      parts.push(`בשעה ${start}`);
+      if (type === "event" && end) parts.push(`למשך ${spokenLength(lengthOf(start, end))}`);
+    }
   }
-  if (type !== "task") {
-    const who = document.querySelector('input[name="ev-for"]:checked')?.value || "me";
-    parts.push(who === "both" ? "לשנינו" : who === "spouse" ? `ל${firstName(ctx.spouse)}` : "רק לך");
-  }
+  const who = selectedWho();
+  parts.push(who === "both" ? "לשנינו" : who === "spouse" ? `ל${firstName(ctx.spouse)}` : "רק לך");
   return parts.join(", ");
 }
 
@@ -213,29 +267,49 @@ function updateForType() {
   const isBirthday = type === "birthday";
   $("ev-title-label").textContent = isTask ? "מה המשימה?" : isBirthday ? "של מי יום ההולדת?" : "מה האירוע?";
   $("ev-title").placeholder = isTask ? "למשל: לשלם חשבון חשמל" : isBirthday ? "למשל: יום הולדת לסבתא" : "למשל: רופא שיניים לנועה";
-  $("ev-date-label").textContent = isTask ? "עד מתי? (לא חובה)" : isBirthday ? "תאריך יום ההולדת" : "תאריך";
-  $("ev-for-box").hidden = isTask;           // tasks go to the creator's own Google Tasks
+  $("ev-date-label").textContent = goesToGoogleTasks() ? "תאריך (לא חובה)" : isBirthday ? "תאריך יום ההולדת" : "תאריך";
   $("ev-task-note").hidden = !isTask;
-  $("ev-allday-box").hidden = isTask || isBirthday;
+  $("ev-task-note").textContent = goesToGoogleTasks()
+    ? "משימה בלי שעה נשמרת ב-Google Tasks שלך."
+    : $("ev-allday").checked
+      ? "המשימה תישמר ב-Google Calendar."
+      : "המשימה תישמר ב-Google Calendar, עם התראה בטלפון בשעה שנבחרה.";
+  $("ev-allday-label").textContent = isTask ? "בלי שעה" : "יום שלם";
+  $("ev-start-label").textContent = isTask ? "שעת ההתראה" : "משעה";
+  $("ev-end-box").hidden = isTask;
+  $("ev-allday-box").hidden = isBirthday;
+  $("ev-repeat-box").hidden = isBirthday;
   $("ev-location-box").hidden = isTask || isBirthday;
-  $("ev-times").hidden = isTask || isBirthday || $("ev-allday").checked;
+  $("ev-times").hidden = isBirthday || $("ev-allday").checked;
+  const start = $("ev-start").value;
+  const end = $("ev-end").value;
+  $("ev-overnight").hidden = !(type === "event" && !$("ev-allday").checked && start && end && end !== "00:00"
+    && end < start && lengthOf(start, end) <= MAX_OVERNIGHT);
 }
 
 function setup() {
   for (const r of document.querySelectorAll('input[name="ev-type"]')) r.addEventListener("change", updateForType);
+  for (const r of document.querySelectorAll('input[name="ev-for"]')) r.addEventListener("change", updateForType);
   $("ev-allday").addEventListener("change", updateForType);
+  $("ev-end").addEventListener("change", updateForType);
+  $("ev-repeat").addEventListener("change", updateForType);
+  // The spoken rule's text may depend on the date ("the 4th Thursday of the month").
+  $("ev-date").addEventListener("change", () => {
+    if (customRepeat && $("ev-date").value) $("ev-repeat-custom").textContent = describeRepeat(customRepeat, $("ev-date").value);
+  });
 
   // Moving the start time moves the end time too (keeps the same length).
   $("ev-start").addEventListener("change", () => {
     const s = $("ev-start").value;
     const e = $("ev-end").value;
     if (lastStart && s && e) {
-      const length = toMinutes(e) - toMinutes(lastStart);
-      if (length > 0) $("ev-end").value = fromMinutes(toMinutes(s) + length);
+      const length = lengthOf(lastStart, e);
+      if (length > 0 && length <= MAX_OVERNIGHT) $("ev-end").value = fromMinutes(toMinutes(s) + length);
     } else if (s && !e) {
       $("ev-end").value = fromMinutes(toMinutes(s) + 60);
     }
     lastStart = s;
+    updateForType();
   });
 
   // Touching the form means "I'm fixing something": stop the voice question.
@@ -277,18 +351,23 @@ function save({ byVoice = false } = {}) {
   const allDay = type === "birthday" || $("ev-allday").checked;
   const start = $("ev-start").value;
   const end = $("ev-end").value;
-  const forWhom = type === "task" ? "me" : (document.querySelector('input[name="ev-for"]:checked')?.value || "me");
+  const forWhom = selectedWho();
+  const toTasks = goesToGoogleTasks();
+  const timedTask = type === "task" && !allDay;
   const notes = $("ev-notes").value.trim();
   const spouse = ctx.spouse;
 
   // Check the fields first (no waiting here, so Google's permission window is not blocked).
   if (!title) return showError(type === "task" ? "נא לכתוב מה המשימה." : "נא לכתוב מה האירוע.");
-  if (type !== "task" && !date) return showError("נא לבחור תאריך.");
+  if (!toTasks && !date) return showError("נא לבחור תאריך.");
+  const repeat = selectedRepeat();
+  if (repeat && !fits(repeat, date)) return showError("התאריך לא מתאים לחזרה שנבחרה (" + describeRepeat(repeat) + "). שנו את התאריך או את החזרה.");
+  if (timedTask && !start) return showError("נא לבחור שעה, או לסמן \"בלי שעה\".");
   if (type === "event" && !allDay) {
     if (!start || !end) return showError("נא לבחור שעת התחלה ושעת סיום, או לסמן \"יום שלם\".");
-    // "00:00" as the end time means midnight at the end of that day.
-    const endsAtMidnight = end === "00:00" && start !== "00:00";
-    if (toMinutes(end) <= toMinutes(start) && !endsAtMidnight) {
+    // An end before the start means it ends the next day (22:00–01:00). "00:00" is midnight.
+    const overnight = toMinutes(end) < toMinutes(start);
+    if (end === start || (overnight && end !== "00:00" && lengthOf(start, end) > MAX_OVERNIGHT)) {
       return showError("שעת הסיום חייבת להיות אחרי שעת ההתחלה.");
     }
   }
@@ -300,10 +379,10 @@ function save({ byVoice = false } = {}) {
   button.textContent = "שומר…";
 
   let job;
-  if (type === "task") {
+  if (toTasks) {
     job = createTask(tokenPromise, { title, notes, due: date || "" });
   } else {
-    const event = { summary: title };
+    const event = { summary: type === "task" ? `✔️ ${title}` : title };
     const location = $("ev-location").value.trim();
     if (location && type === "event") event.location = location;
     if (notes) event.description = notes;
@@ -311,14 +390,19 @@ function save({ byVoice = false } = {}) {
       event.start = { date };
       event.end = { date: nextDay(date) };
     } else {
-      const endDate = end === "00:00" && start !== "00:00" ? nextDay(date) : date;
+      const endTime = timedTask ? fromMinutes(toMinutes(start) + 15) : end;   // a task is a short mark
+      const endDate = toMinutes(endTime) < toMinutes(start) ? nextDay(date) : date;
       event.start = { dateTime: `${date}T${start}:00`, timeZone: TIME_ZONE };
-      event.end = { dateTime: `${endDate}T${end}:00`, timeZone: TIME_ZONE };
+      event.end = { dateTime: `${endDate}T${endTime}:00`, timeZone: TIME_ZONE };
     }
+    if (type === "task") event.transparency = "transparent";   // a task doesn't make the time busy
+    // Alert exactly at the chosen hour. An invited spouse gets alerts by their own calendar settings.
+    if (timedTask) event.reminders = { useDefault: false, overrides: [{ method: "popup", minutes: 0 }] };
     if (type === "birthday") {
       event.recurrence = ["RRULE:FREQ=YEARLY"];   // every year
       event.transparency = "transparent";
     }
+    if (repeat) event.recurrence = [toRRule(repeat, date)];
     if (forWhom !== "me") event.attendees = [{ email: spouse.email }];
     // An event only for the spouse still sits in the creator's calendar (family decision, option A),
     // so it's marked "free" there and doesn't block the creator's time.
@@ -331,16 +415,19 @@ function save({ byVoice = false } = {}) {
       $("event-form").hidden = true;
       $("ev-heard").hidden = true;
       $("ev-success-title").textContent =
-        type === "task" ? "המשימה נשמרה ב-Google Tasks" :
+        toTasks ? "המשימה נשמרה ב-Google Tasks" :
+        timedTask ? `המשימה נשמרה ביומן, עם התראה ב-${start}` :
+        type === "task" ? "המשימה נשמרה ביומן" :
         type === "birthday" ? "יום ההולדת נשמר ביומן (חוזר כל שנה)" :
         "האירוע נשמר ביומן שלך";
-      const invited = type !== "task" && forWhom !== "me";
+      if (repeat) $("ev-success-title").textContent += ` (${describeRepeat(repeat, date)})`;
+      const invited = forWhom !== "me";
       $("ev-success-invite").textContent = invited
         ? `הזמנה נשלחה ל-${firstName(spouse)} ב-Gmail, עם אפשרות לאשר או לדחות.`
         : "";
       $("ev-success-invite").hidden = !invited;
-      $("ev-open-link").textContent = type === "task" ? "פתיחה ב-Google Tasks" : "פתיחה ב-Google Calendar";
-      $("ev-open-link").href = type === "task"
+      $("ev-open-link").textContent = toTasks ? "פתיחה ב-Google Tasks" : "פתיחה ב-Google Calendar";
+      $("ev-open-link").href = toTasks
         ? "https://tasks.google.com/"
         : (created.htmlLink || "https://calendar.google.com/");
       $("event-success").hidden = false;

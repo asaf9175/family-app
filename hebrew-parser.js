@@ -84,6 +84,12 @@ function to24(hour, qualifier) {
   }
 }
 
+/** The next such weekday (never today). nextWeek = "בשבוע הבא": the week that starts on the coming Sunday. */
+function weekdayDate(today, weekday, nextWeek) {
+  if (nextWeek) return addDays(today, 7 - today.getDay() + weekday);
+  return addDays(today, (weekday - today.getDay() + 7) % 7 || 7);
+}
+
 const hhmm = (totalMinutes) => {
   const t = ((totalMinutes % 1440) + 1440) % 1440;
   return `${pad(Math.floor(t / 60))}:${pad(t % 60)}`;
@@ -136,11 +142,8 @@ export function parseHebrew(sentence, options = {}) {
       const n = /^\d/.test(m[3]) ? Number(m[3]) : WORD_TO_NUM.get(m[3]);
       setDate(addDays(today, /שבועות/.test(what) ? n * 7 : n));
     })
-    || take(state, /(^|\s)(?:ב?יום\s+(ראשון|שני|שלישי|רביעי|חמישי|שישי|שבת)|ב(שבת))(?:\s+הבא(?:ה)?)?(?=\s|$)/, (m) => {
-      const target = WEEKDAYS[m[2] || m[3]];
-      let diff = (target - today.getDay() + 7) % 7;
-      if (diff === 0) diff = 7;
-      setDate(addDays(today, diff));
+    || take(state, /(^|\s)(?:[בל]?יום\s+(ראשון|שני|שלישי|רביעי|חמישי|שישי|שבת)|ב(שבת)|ב(ראשון|שני|שלישי|רביעי|חמישי|שישי)(?=\s+(?:הבא|ב\S|$)|\s*$))(\s+בשבוע הבא)?(?:\s+הבא(?:ה)?)?(?=\s|$)/, (m) => {
+      setDate(weekdayDate(today, WEEKDAYS[m[2] || m[3] || m[4]], !!m[5]));
     })
     || take(state, new RegExp(`(^|\\s)(?:ב|ה|ל)?(\\d{1,2})\\s+(?:ב|ל)?(${Object.keys(MONTHS).join("|")})(?:\\s+(\\d{4}))?(?=\\s|$)`), (m) => {
       const day = Number(m[2]);
@@ -201,8 +204,172 @@ export function parseHebrew(sentence, options = {}) {
     .replace(/\s+/g, " ")
     .trim();
   result.title = title;
+  // A birthday with an hour may be a party (a one-time event), so let the app ask the type.
+  if (result.type === "birthday" && result.start) result.type = null;
   if (result.type === "birthday") result.allDay = true;
   return result;
+}
+
+// ---------- Answers to one question at a time ----------
+
+const TENS = { "עשרים": 20, "שלושים": 30, "ארבעים": 40, "חמישים": 50 };
+const UNITS = NUMBER_WORDS.filter(([, n]) => n <= 9);
+const UNIT_WORDS = UNITS.map(([w]) => w).join("|");
+
+/** "ארבע ועשרים" → "4 ו20", "שלוש עשרה" → "13", "עשרים וחמש" → "25" */
+function wordsToDigits(text) {
+  const n = (w) => WORD_TO_NUM.get(w);
+  return text
+    .replace(/(^|\s)ו-\s*(?=\d)/g, "$1ו")
+    .replace(new RegExp(`(^|\\s)([בלמוה]?)(${UNIT_WORDS}|שנים) (?:עשרה|עשר)(?=\\s|$)`, "g"),
+      (_, a, pre, w) => `${a}${pre}${10 + (w === "שנים" ? 2 : n(w))}`)
+    .replace(new RegExp(`(^|\\s)([בלמוה]?)(${Object.keys(TENS).join("|")})(?: ו(${UNIT_WORDS}))?(?=\\s|$)`, "g"),
+      (_, a, pre, t, u) => `${a}${pre}${TENS[t] + (u ? n(u) : 0)}`)
+    .replace(new RegExp(`(^|\\s)([בלמוה]?)(${WORDS})(?=\\s|$)`, "g"), (_, a, pre, w) => `${a}${pre}${n(w)}`);
+}
+
+const ORDINALS = {
+  "ראשון": 1, "שני": 2, "שלישי": 3, "רביעי": 4, "חמישי": 5, "שישי": 6,
+  "שביעי": 7, "שמיני": 8, "תשיעי": 9, "עשירי": 10
+};
+const ORDINAL_WORDS = Object.keys(ORDINALS).join("|");
+
+/** Answer to "באיזה תאריך?": "YYYY-MM-DD" or null. */
+export function parseDateAnswer(text, now = new Date()) {
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const t = wordsToDigits(normalize(text || "")).replace(/(^|\s)עוד /, "$1בעוד ");
+  const dayNumber = (w) => (/^\d/.test(w) ? Number(w) : ORDINALS[w]);
+  const build = (day, month, year) => {
+    let d = new Date(year || today.getFullYear(), month - 1, day);
+    if (month < 1 || month > 12 || d.getMonth() !== month - 1) return null;
+    if (!year && d < today) d = new Date(today.getFullYear() + 1, month - 1, day);
+    return isoDate(d);
+  };
+  let m;
+  // A full date comes first: "יום שלישי 29 בדצמבר", "הראשון בינואר", "15 לשני"
+  m = t.match(new RegExp(`(?:^|\\s)[בהל]?(\\d{1,2}|${ORDINAL_WORDS}) [בל]?(${Object.keys(MONTHS).join("|")})(?: (\\d{4}))?(?=\\s|$)`));
+  if (m) return build(dayNumber(m[1]), MONTHS[m[2]], Number(m[3]) || 0);
+  m = t.match(/(?:^|\s)[בהל]?(\d{1,2})[./](\d{1,2})(?:[./](\d{4}|\d{2}))?(?=\s|$)/);
+  if (m) return build(Number(m[1]), Number(m[2]), m[3] ? Number(m[3].length === 2 ? "20" + m[3] : m[3]) : 0);
+  m = t.match(new RegExp(`(?:^|\\s)[בהל]?(\\d{1,2}) ל(\\d{1,2}|${ORDINAL_WORDS})(?=\\s|$)`));
+  if (m) return build(Number(m[1]), dayNumber(m[2]), 0);
+  m = t.match(/(?:^|\s)[בהל]?(\d{1,2}) (?:לחודש|בחודש|החודש)(?=\s|$)/);
+  if (m) {
+    const day = Number(m[1]);
+    const d = new Date(today.getFullYear(), today.getMonth() + (day < today.getDate() ? 1 : 0), day);
+    return d.getDate() === day ? isoDate(d) : null;
+  }
+  m = t.match(/(?:^|\s)[בלה]?(?:יום )?[בה]?(ראשון|שני|שלישי|רביעי|חמישי|שישי|שבת)(?=\s|$)/);
+  if (m) return isoDate(weekdayDate(today, WEEKDAYS[m[1]], /שבוע הבא/.test(t)));
+  return parseHebrew(t, { now }).date;    // היום, מחר, מחרתיים, בעוד שבוע...
+}
+
+/** Answer to "באיזו שעה?": { start, end? } or { allDay: true } or null. */
+export function parseTimeAnswer(text) {
+  const t = wordsToDigits(normalize(text || "")).replace(/לפנות בוקר/g, "בבוקר").replace(/ הערב /g, " בערב ");
+  if (/יום שלם|היום השלם|כל היום|(?:בלי|ללא|אין) שעה/.test(t)) return { allDay: true };
+  const q = (t.match(new RegExp(`\\s(${QUAL})(?=\\s)`)) || [])[1] || null;
+  const PRE = "(?:^|\\s)(?:ב|מ|ל|ה)?";
+  const TIME = "(\\d{1,2})(?:[:.](\\d{2})| ו?(\\d{1,2})(?: דקות)?| (וחצי|ורבע))?";
+  const make = (h, a, b, frac) => {
+    const min = frac === "וחצי" ? 30 : frac === "ורבע" ? 15 : Number(a || b || 0);
+    return Number(h) > 23 || min > 59 ? null : to24(Number(h), q) * 60 + min;
+  };
+  let m = t.match(new RegExp(`${PRE}(רבע|\\d{1,2})(?: דקות)? ל ?(\\d{1,2})(?=\\s)`));   // "רבע ל4", "10 ל4"
+  if (m) {
+    const at = make(m[2]);
+    return at === null ? null : { start: hhmm(at - (m[1] === "רבע" ? 15 : Number(m[1]))) };
+  }
+  m = t.match(/\s[ב]?([01]?\d|2[0-3])([0-5]\d)(?=\s)/);                                     // "1630"
+  if (m && m[0].trim().replace(/\D/g, "").length >= 3) return { start: hhmm(to24(Number(m[1]), q) * 60 + Number(m[2])) };
+  m = t.match(new RegExp(`${PRE}${TIME}(?: (?:${QUAL}))?(?: ?(?:עד|-) ?[הל]?${TIME})?(?=\\s)`));
+  if (m) {
+    const start = make(m[1], m[2], m[3], m[4]);
+    if (start === null) return null;
+    const out = { start: hhmm(start) };
+    if (m[5]) {
+      let end = make(m[5], m[6], m[7], m[8]);
+      if (end !== null && end <= start && Number(m[5]) < 12) end += 720;
+      if (end !== null && end > start && end < 1440) out.end = hhmm(end);
+    }
+    return out;
+  }
+  if (/ (בצהריים|בצהרים) /.test(t)) return { start: "12:00" };
+  if (/חצות/.test(t)) return { start: "00:00" };
+  return null;
+}
+
+/** Answer to "מה התדירות?": a repeat object (see repeat.js) or null. */
+export function parseFrequencyAnswer(text) {
+  const t = wordsToDigits(normalize(text || ""));
+  const repeat = (freq, interval) => ({ freq, interval });
+  const DAY = "(ראשון|שני|שלישי|רביעי|חמישי|שישי|שבת)";
+  const days = [...t.matchAll(new RegExp(`\\s[בלו]?(?:ב)?${DAY}(?=\\s)`, "g"))].map((m) => WEEKDAYS[m[1]]);
+  const unique = [...new Set(days)].sort();
+  const nth = t.match(new RegExp(`${DAY} ה(ראשון|שני|שלישי|רביעי|אחרון) `));
+  const count = (unit) => Number((t.match(new RegExp(`(\\d{1,2}) ${unit}`)) || [])[1]);
+  const has = (re) => re.test(t);
+  let r = null;
+  if (has(/ימי חול|יום חול|ימי עבודה|יום עבודה|אמצע ה?שבוע/)) return { ...repeat("WEEKLY", 1), days: [0, 1, 2, 3, 4] };
+  if (has(/יומיים/)) r = repeat("DAILY", 2);
+  else if (count("ימים")) r = repeat("DAILY", count("ימים"));
+  else if (has(/שבועיים|דו שבועי/)) r = repeat("WEEKLY", 2);
+  else if (count("שבועות")) r = repeat("WEEKLY", count("שבועות"));
+  else if (has(/חודשיים|דו חודשי/)) r = repeat("MONTHLY", 2);
+  else if (count("חודשים")) r = repeat("MONTHLY", count("חודשים"));
+  else if (has(/רבעון|רבעוני/)) r = repeat("MONTHLY", 3);
+  else if (has(/חצי שנה|חצי שנתי/)) r = repeat("MONTHLY", 6);
+  else if (has(/שנתיים/)) r = repeat("YEARLY", 2);
+  else if (has(/חודש/)) r = repeat("MONTHLY", 1);
+  else if (has(/שנה|שנתי/)) r = repeat("YEARLY", 1);
+  else if (has(/שבוע/) || unique.length) r = repeat("WEEKLY", 1);
+  else if (has(/כל יום|יומי|יום יום|פעם ביום/)) r = repeat("DAILY", 1);
+  if (!r || r.interval < 1) return null;
+  // "twice a week" without saying which days: ask again.
+  if (r.freq === "WEEKLY" && has(/פעמיים|\d פעמים/) && unique.length < 2) return null;
+  if (r.freq === "WEEKLY" && unique.length) r.days = unique;
+  if (r.freq === "MONTHLY") {
+    if (unique.length) {
+      r.days = nth ? [WEEKDAYS[nth[1]]] : unique.slice(0, 1);
+      if (nth) r.nth = nth[2] === "אחרון" ? -1 : ORDINALS[nth[2]];
+    } else {
+      const day = Number((t.match(/ [בה]?(\d{1,2}) (?:[בל]כל חודש|[בל]חודש|של החודש)/) || [])[1]);
+      if (day >= 1 && day <= 31) r.monthDay = day;
+    }
+  }
+  return r;
+}
+
+/** Answer to "האם האירוע חד פעמי?": "once", "repeat", a repeat object ("לא, כל שבוע"), or null. */
+export function parseOnceAnswer(text) {
+  const t = normalize(text || "");
+  const frequency = parseFrequencyAnswer(text);
+  if (frequency) return frequency;
+  if (/\s(לא|חוזר|חוזרת|קבוע|קבועה)\s/.test(t)) return "repeat";
+  if (/חד פעמי|חד-פעמי|פעם אחת/.test(t)) return "once";
+  return { yes: "once", no: "repeat" }[parseYesNo(text)] || null;
+}
+
+/** Answer to "כמה זמן נמשך האירוע?": { minutes } or { allDay: true } or null. */
+export function parseDurationAnswer(text) {
+  const t = wordsToDigits(normalize(text || ""));
+  if (/יום שלם|היום השלם|כל היום/.test(t)) return { allDay: true };
+  const ok = (minutes) => (minutes >= 5 && minutes < 1440 ? { minutes: Math.round(minutes) } : null);
+  const extra = (e) => (!e ? 0 : e === "חצי" ? 30 : e === "רבע" ? 15 : Number(e));
+  const EXTRA = "(?: ו(חצי|רבע|\\d{1,2})(?: דקות| דקה)?)?(?=\\s)";
+  if (/שלושת רבעי|שלושה רבעי|3 רבעי/.test(t)) return ok(45);
+  let m;
+  if ((m = t.match(new RegExp(`\\sשעתיים${EXTRA}`)))) return ok(120 + extra(m[1]));
+  if ((m = t.match(/\s(\d{1,2}):(\d{2})(?=\s)/))) return ok(Number(m[1]) * 60 + Number(m[2]));
+  if ((m = t.match(/\s(\d{1,2}(?:\.\d{1,2})?)(?: ו(חצי|רבע))? שעות(?: ו(חצי|רבע|\d{1,2})(?: דקות)?)?(?=\s)/))) {
+    return ok(Number(m[1]) * 60 + extra(m[2]) + extra(m[3]));
+  }
+  if (/ חצי שעה /.test(t)) return ok(30);
+  if (/ רבע שעה /.test(t)) return ok(15);
+  if ((m = t.match(new RegExp(`\\sשעה(?: (?:1|אחת))?${EXTRA}`)))) return ok(60 + extra(m[1]));
+  if ((m = t.match(/\s(\d{1,3}) (?:דקות|דק)/))) return ok(Number(m[1]));
+  if ((m = t.match(/^\s(\d{1,2})(?: ו(חצי|רבע))?\s$/))) return Number(m[1]) <= 12 ? ok(Number(m[1]) * 60 + extra(m[2])) : ok(Number(m[1]));
+  return null;
 }
 
 /** Understand a one-word answer to "what type is it?" */

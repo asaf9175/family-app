@@ -14,90 +14,110 @@ let current = null;
  * so we decide ourselves:
  *  - silenceMs: after the last word, this much quiet ends the listening.
  *  - isComplete(text): if it says the answer is already clear, end sooner.
+ *  - minMs: keep listening at least this long after the first word. If the phone closes the
+ *    microphone earlier, it is opened again and the new words are added to the old ones.
  *  - nothing heard at all for 8 seconds → "no-speech".
  */
-export function listen({ onText, onDone, onError, silenceMs = 1300, isComplete = null }) {
+export function listen({ onText, onDone, onError, silenceMs = 1300, minMs = 0, isComplete = null }) {
   cancelListening();
   if (!Recognition) {
     onError?.("not-supported");
     return;
   }
-  const rec = new Recognition();
-  rec.lang = "he-IL";
-  rec.interimResults = true;
-  rec.continuous = false;
-  rec.maxAlternatives = 1;
-
-  let finalText = "";
-  let latest = "";          // final + not-yet-final words
+  let rec = null;
+  let before = "";          // words from earlier openings of the microphone
+  let latest = "";          // everything heard so far
+  let firstWordAt = 0;
+  let reopened = 0;
+  let ending = false;
   let finished = false;
   let quietTimer = null;
   const timers = [];
+  const me = {};
 
-  const finish = (error) => {
-    if (finished) return;
+  const detach = () => {
+    if (rec) rec.onresult = rec.onerror = rec.onend = null;
+  };
+  const close = () => {
     finished = true;
     clearTimeout(quietTimer);
     timers.forEach(clearTimeout);
-    if (current?.rec === rec) current = null;
-    rec.onresult = null;
-    rec.onerror = null;
-    rec.onend = null;
+    detach();
+    if (current === me) current = null;
+  };
+  const finish = (error) => {
+    if (finished) return;
+    close();
     if (error) onError?.(error);
-    else onDone?.(latest.trim());
+    else onDone?.(latest);
   };
 
   // We decided they're done: ask the phone to stop, but don't wait for it more than a moment.
   const endNow = () => {
-    if (finished) return;
+    if (finished || ending) return;
+    ending = true;
     try { rec.stop(); } catch { /* ignore */ }
     timers.push(setTimeout(() => {
-      try { rec.abort(); } catch { /* ignore */ }
-      finish(latest.trim() ? null : "no-speech");
+      const r = rec;
+      finish(latest ? null : "no-speech");
+      try { r.abort(); } catch { /* ignore */ }
     }, 600));
   };
 
-  rec.onresult = (event) => {
-    let interim = "";
-    for (let i = event.resultIndex; i < event.results.length; i++) {
-      const r = event.results[i];
-      if (r.isFinal) finalText += r[0].transcript + " ";
-      else interim += r[0].transcript;
+  // The phone closed the microphone by itself.
+  const phoneEnded = (code) => {
+    const early = firstWordAt && Date.now() - firstWordAt < minMs;
+    if (!ending && early && reopened < 5) {
+      reopened++;
+      before = latest;
+      detach();
+      open();
+      return;
     }
-    latest = (finalText + interim).trim();
-    onText?.(latest);
-    clearTimeout(quietTimer);
-    const clear = isComplete && latest && isComplete(latest);
-    quietTimer = setTimeout(endNow, clear ? 500 : silenceMs);
+    finish(latest ? null : code);
   };
-  rec.onerror = (event) => {
-    if (event.error === "no-speech" || event.error === "aborted") {
-      finish(latest.trim() ? null : event.error);
-    } else {
-      finish(event.error || "error");
+
+  const open = () => {
+    rec = new Recognition();
+    rec.lang = "he-IL";
+    rec.interimResults = true;
+    rec.continuous = false;
+    rec.maxAlternatives = 1;
+    rec.onresult = (event) => {
+      let words = "";
+      for (let i = 0; i < event.results.length; i++) words += event.results[i][0].transcript + " ";
+      const text = `${before} ${words}`.replace(/\s+/g, " ").trim();
+      if (!text) return;
+      latest = text;
+      if (!firstWordAt) firstWordAt = Date.now();
+      onText?.(latest);
+      clearTimeout(quietTimer);
+      const quiet = isComplete?.(latest) ? 500 : silenceMs;
+      quietTimer = setTimeout(endNow, Math.max(quiet, firstWordAt + minMs - Date.now()));
+    };
+    rec.onerror = (event) => {
+      const code = event.error || "error";
+      if (code === "no-speech" || code === "aborted" || latest) phoneEnded(code);
+      else finish(code);
+    };
+    rec.onend = () => phoneEnded("no-speech");
+    try {
+      rec.start();
+    } catch {
+      finish(latest ? null : "start-failed");
     }
   };
-  rec.onend = () => finish(latest.trim() ? null : "no-speech");
 
   timers.push(setTimeout(() => { if (!latest) endNow(); }, 8000));   // nobody spoke
   timers.push(setTimeout(endNow, 30000));                            // never longer than this
 
-  // Drop everything quietly (no callbacks).
-  const cancel = () => {
-    finished = true;
-    clearTimeout(quietTimer);
-    timers.forEach(clearTimeout);
-    rec.onresult = null;
-    rec.onerror = null;
-    rec.onend = null;
+  me.stop = endNow;
+  me.cancel = () => {       // drop everything quietly (no callbacks)
+    close();
     try { rec.abort(); } catch { /* ignore */ }
   };
-  current = { rec, stop: endNow, cancel };
-  try {
-    rec.start();
-  } catch (e) {
-    finish("start-failed");
-  }
+  current = me;
+  open();
 }
 
 /** The person tapped "stop": use what was heard so far. */

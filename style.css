@@ -108,7 +108,7 @@ p { margin: 0; }
 .form { display: flex; flex-direction: column; gap: 14px; }
 .field { display: flex; flex-direction: column; gap: 6px; border: none; margin: 0; padding: 0; min-width: 0; }
 .field > span, .field > legend { font-weight: 600; padding: 0; }
-.field input, .field textarea {
+.field input, .field textarea, .field select {
   width: 100%;
   min-height: 48px;
   padding: 10px 12px;
@@ -120,7 +120,7 @@ p { margin: 0; }
 }
 .field textarea { resize: vertical; }
 /* Android Chrome gives date/time boxes a large built-in width, which pushed the form off the screen. */
-.field input, .field textarea { display: block; min-width: 0; max-width: 100%; }
+.field input, .field textarea, .field select { display: block; min-width: 0; max-width: 100%; }
 .field input[type="date"], .field input[type="time"] { -webkit-appearance: none; appearance: none; text-align: right; }
 .field input::-webkit-date-and-time-value { text-align: right; min-width: 0; }
 .field input:focus, .field textarea:focus { outline: 2px solid var(--primary); outline-offset: 1px; border-color: transparent; }
@@ -242,6 +242,8 @@ p { margin: 0; }
 .voice-confirm p { margin: 0; font-weight: 600; }
 .btn.listening { outline: 3px solid #2e8b57; animation: pulse 1.2s infinite; }
 .type-buttons { display: flex; flex-direction: column; gap: 10px; }
+.picker { display: flex; gap: 8px; }
+.picker input { flex: 1; min-width: 0; font: inherit; padding: 10px 12px; border: 1px solid #d8d2c8; border-radius: 12px; background: #fff; color: inherit; }
 .heard {
   background: #e6f0ed;
   border-radius: 12px;
